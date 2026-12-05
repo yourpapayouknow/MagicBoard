@@ -8,7 +8,7 @@
 
 <img src="https://img.shields.io/badge/平台-iPadOS%2016%2B-blue.svg?style=flat-square" alt="平台：iPadOS 16及以上" />
 <img src="https://img.shields.io/badge/语言-Swift-orange.svg?style=flat-square" alt="语言：Swift" />
-<img src="https://img.shields.io/badge/界面-UIKit-green.svg?style=flat-square" alt="键盘界面：UIKit" />
+<img src="https://img.shields.io/badge/%E4%B8%BB%E7%95%8C%E9%9D%A2-SwiftUI-green.svg?style=flat-square" alt="主界面：SwiftUI" />
 
 [English](README_EN.md) · [下载安装包](https://github.com/yourpapayouknow/MagicBoard/releases/latest)
 
