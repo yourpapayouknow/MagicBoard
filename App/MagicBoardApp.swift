@@ -15,6 +15,22 @@ struct MagicBoardApp: App {
     }
 }
 
+// 按MingCute原始网格显示应用图标
+private struct MingCuteIcon: View {
+    private let name: String
+
+    init(_ name: String) {
+        self.name = name
+    }
+
+    var body: some View {
+        Image(name)
+            .resizable()
+            .scaledToFit()
+            .frame(width: 24, height: 24)
+    }
+}
+
 // 定义主应用页面
 private enum Page: String, CaseIterable, Identifiable {
     case overview = "概览"
@@ -31,14 +47,14 @@ private enum Page: String, CaseIterable, Identifiable {
     // 返回边栏导航图标
     var icon: String {
         switch self {
-        case .overview: "square.grid.2x2"
-        case .companion: "desktopcomputer"
-        case .input: "character.bubble"
-        case .dictionary: "text.book.closed"
-        case .style: "slider.horizontal.3"
-        case .feedback: "hand.tap"
+        case .overview: "classify"
+        case .companion: "monitor"
+        case .input: "translate"
+        case .dictionary: "book_text"
+        case .style: "settings_horizontal"
+        case .feedback: "finger_tap"
         case .test: "keyboard"
-        case .about: "info.circle"
+        case .about: "information"
         }
     }
 }
@@ -92,7 +108,7 @@ private struct MainView: View {
                         Label {
                             Text(LocalizedStringKey(item.rawValue))
                         } icon: {
-                            Image(systemName: item.icon)
+                            MingCuteIcon(item.icon)
                         }
                             .tag(item)
                     }
@@ -218,7 +234,7 @@ private struct CompanionOverviewCard: View {
                         Text(LocalizedStringKey("启用伴侣模式"))
                             .font(.body.weight(.medium))
                     } icon: {
-                        Image(systemName: "desktopcomputer")
+                        MingCuteIcon("monitor")
                             .foregroundStyle(companion.enabled ? .cyan : .secondary)
                     }
                     Spacer()
@@ -248,8 +264,7 @@ private struct CompanionOverviewCard: View {
                     HStack {
                         Text(LocalizedStringKey("远程伴侣配置"))
                         Spacer()
-                        Image(systemName: "chevron.forward")
-                            .font(.footnote)
+                        MingCuteIcon("right")
                     }
                     .font(.subheadline.weight(.medium))
                 }
@@ -371,7 +386,7 @@ private struct CompanionView: View {
                     HStack(spacing: 14) {
                         Button(action: tstconn) {
                             HStack(spacing: 8) {
-                                Image(systemName: "bolt.horizontal.fill")
+                                MingCuteIcon("flash")
                                 Text(LocalizedStringKey("发Ping测试"))
                             }
                             .frame(maxWidth: .infinity)
@@ -388,9 +403,8 @@ private struct CompanionView: View {
                     // 本地网络权限指引
                     VStack(alignment: .leading, spacing: 10) {
                         HStack(spacing: 10) {
-                            Image(systemName: "network.badge.shield.half.filled")
+                            MingCuteIcon("shield")
                                 .foregroundStyle(.cyan)
-                                .font(.title3)
                             Text(LocalizedStringKey("本地网络权限指引"))
                                 .font(.subheadline.weight(.semibold))
                         }
@@ -400,7 +414,7 @@ private struct CompanionView: View {
 
                         Button(action: openstg) {
                             HStack {
-                                Image(systemName: "gearshape")
+                                MingCuteIcon("settings_3")
                                 Text(LocalizedStringKey("打开应用设置"))
                             }
                             .font(.subheadline)
@@ -429,7 +443,7 @@ private struct CompanionView: View {
         case .success(let latency, let host, let port):
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
-                    Image(systemName: "checkmark.circle.fill")
+                    MingCuteIcon("check_circle")
                         .foregroundStyle(.green)
                     Text("Ping 探活成功")
                         .font(.footnote.weight(.semibold))
@@ -445,7 +459,7 @@ private struct CompanionView: View {
         case .failure(let reason):
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
-                    Image(systemName: "exclamationmark.triangle.fill")
+                    MingCuteIcon("warning")
                         .foregroundStyle(.orange)
                     Text("测试未完成")
                         .font(.footnote.weight(.semibold))
@@ -562,13 +576,13 @@ private struct SetupCard: View {
                     .foregroundStyle(.secondary)
                     .frame(height: 44, alignment: .center)
                 Button(action: openKeyboardSettings) {
-                    Image(systemName: "arrow.up.forward.app")
+                    MingCuteIcon("external_link")
                         .frame(width: 28, height: 28)
                 }
                 .buttonStyle(.borderedProminent)
                 .accessibilityLabel("打开键盘设置")
                 Button(action: refresh) {
-                    Image(systemName: "arrow.clockwise")
+                    MingCuteIcon("refresh_3")
                         .frame(width: 28, height: 28)
                 }
                 .buttonStyle(.bordered)
@@ -614,8 +628,7 @@ private struct StatusTile: View {
             Text(LocalizedStringKey(title))
                 .font(.subheadline.weight(.medium))
             Spacer(minLength: 0)
-            Image(systemName: ready ? "checkmark.circle.fill" : "xmark.circle.fill")
-                .font(.system(size: 18, weight: .semibold))
+            MingCuteIcon(ready ? "check_circle" : "close_circle")
                 .foregroundStyle(ready ? .green : .red)
                 .accessibilityLabel(Text(LocalizedStringKey(ready ? "已就绪" : "未就绪")))
         }
@@ -757,7 +770,7 @@ private struct DictionaryView: View {
                                 }
                                 Spacer(minLength: 0)
                                 Button { remove(term) } label: {
-                                    Image(systemName: "trash")
+                                    MingCuteIcon("delete")
                                 }
                                 .buttonStyle(.plain)
                                 .foregroundStyle(.red)
@@ -908,7 +921,7 @@ private struct StyleView: View {
             }
 
             SettingCard(title: "布局") {
-                ValueSlider(title: "高度", value: $layout.height, range: 340 ... 430, suffix: " pt")
+                ValueSlider(title: "高度", value: $layout.height, range: LayoutConfig.heightRange, suffix: " pt")
                 ValueSlider(title: "水平键距", value: $layout.horizontalGap, range: 3 ... 9, suffix: " pt")
                 ValueSlider(title: "垂直键距", value: $layout.verticalGap, range: 4 ... 12, suffix: " pt")
                 ValueSlider(title: "外边距", value: $layout.outerInset, range: 4 ... 16, suffix: " pt")

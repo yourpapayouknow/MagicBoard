@@ -185,7 +185,14 @@ final class SharedConfigTests: XCTestCase {
         SharedConfig.svcfg(settings, defaults: defaults)
         let loaded = SharedConfig.ldcfg(defaults: defaults)
 
-        XCTAssertEqual(loaded.layout, LayoutConfig(height: 430, horizontalGap: 3, verticalGap: 12, outerInset: 4))
+        XCTAssertEqual(loaded.layout, LayoutConfig(height: 900, horizontalGap: 3, verticalGap: 12, outerInset: 4))
+
+        // 验证持久化时保留上限并校正越界值
+        for (height, expected) in [(1024.0, 1024.0), (1100.0, 1024.0), (300.0, 340.0)] {
+            settings.layout.height = height
+            SharedConfig.svcfg(settings, defaults: defaults)
+            XCTAssertEqual(SharedConfig.ldcfg(defaults: defaults).layout.height, expected)
+        }
         XCTAssertEqual(loaded.appearance.accent, ThemeColor(red: 0, green: 0.5, blue: 1, alpha: 1))
         XCTAssertEqual(loaded.companion.host, "10.0.0.1")
         XCTAssertEqual(loaded.companion.port, 52088)

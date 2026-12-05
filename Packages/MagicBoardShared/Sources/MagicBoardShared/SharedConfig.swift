@@ -238,12 +238,13 @@ public struct LayoutConfig: Codable, Equatable, Sendable {
         self.outerInset = outerInset
     }
 
+    public static let heightRange: ClosedRange<Double> = 340 ... 1024
     public static let standard = LayoutConfig(height: 430, horizontalGap: 6, verticalGap: 7, outerInset: 7)
 
     // 限制布局参数到安全范围
     fileprivate func norm() -> LayoutConfig {
         LayoutConfig(
-            height: height.clmp(340 ... 430),
+            height: height.clmp(Self.heightRange),
             horizontalGap: horizontalGap.clmp(3 ... 9),
             verticalGap: verticalGap.clmp(4 ... 12),
             outerInset: outerInset.clmp(4 ... 16)
