@@ -1,121 +1,130 @@
 <div align="center">
 
-![MagicBoard project badge](assets/readme-badge.png)
+<img src="assets/readme-badge.png" alt="MagicBoard project banner" />
 
 # MagicBoard
 
-A full-size, Mac-style keyboard for TrollStore iPads with ordinary text input, offline Chinese input, and hardware-keyboard-grade shortcuts.
+*A full-size Mac-style keyboard for iPads running TrollStore*
 
-[简体中文](README.md) · [Download](../../releases/latest)
+<img src="https://img.shields.io/badge/Platform-iPadOS%2016%2B-blue.svg?style=flat-square" alt="Platform: iPadOS 16 and later" />
+<img src="https://img.shields.io/badge/Language-Swift-orange.svg?style=flat-square" alt="Language: Swift" />
+<img src="https://img.shields.io/badge/App%20UI-SwiftUI-green.svg?style=flat-square" alt="App UI: SwiftUI" />
+
+[简体中文](README.md) · [Download](https://github.com/yourpapayouknow/MagicBoard/releases/latest)
 
 </div>
 
-![MagicBoard input test on an iPad Pro Simulator](docs/magicboard-simulator.png)
+---
 
-MagicBoard is an iPadOS Keyboard Extension. It combines a six-row Mac-style layout, offline Rime Chinese input, and HID-dispatched Esc, Tab, F1–F12, Ctrl, Option, Command, and arrow keys. Its companion app controls enablement checks, Chinese schemes, appearance, layout, feedback, and modifier behavior.
-
-> [!IMPORTANT]
-> MagicBoard depends on TrollStore and a private HID entitlement. It is not intended for App Store distribution, ordinary sideload signing, or devices without TrollStore. The minimum supported version is iPadOS 16.0.
-
-## Quick Start
-
-Give your coding agent this repository URL and ask:
-
-```text
-Install this repository and install the latest MagicBoard.tipa on my connected TrollStore iPad.
-```
-
-## Traditional Start
-
-1. Download `MagicBoard.tipa` from [Releases](../../releases/latest).
-2. Install it on the iPad with TrollStore.
-3. Open MagicBoard and follow the shortcut to Settings > General > Keyboard > Keyboards.
-4. Add MagicBoard and allow full access.
-5. Open a normal text field and switch to MagicBoard with the globe key.
-
-> [!NOTE]
-> Password fields and apps that explicitly reject third-party keyboards fall back to the system keyboard. This is expected iPadOS security behavior.
+MagicBoard brings a six-row keyboard to iPad with offline Rime Chinese input, common hardware keyboard shortcuts, and key forwarding to macOS and Windows.
 
 ## Features
 
-- Six-row Mac-style layout with portrait/landscape support, light/dark appearance, and configurable sizing, spacing, and colors.
-- Normal text, Shift/Caps Lock, repeating Delete, alternate-character drag, and trackpad-style cursor movement.
-- HID behavior for Esc, Tab, F1–F12, Ctrl, Option, Command, and all four arrow keys.
-- Hold, toggle, and mixed modifier modes with centralized release on keyboard dismissal, host backgrounding, or extension restart.
-- Offline Rime full Pinyin and six double-Pinyin schemes, candidate bar, and supplemental system lexicon candidates.
-- Configurable key sounds, speaker-based tactile simulation, accent color, and keyboard appearance.
-- Optional remote companion mode that forwards special keys, modifiers, or the complete keyboard to a macOS or Windows host.
+| Feature | Details |
+| --- | --- |
+| Mac-style keyboard | Portrait and landscape layouts, light and dark appearance, and adjustable size, spacing, and colors |
+| Editing | Shift, Caps Lock, press-and-hold Delete, swipe-down alternate characters, and trackpad-style cursor movement |
+| Function keys | Sends Esc, Tab, F1–F12, Ctrl, Option, Command, and arrow keys via HID |
+| Modifier keys | Hold, toggle, and mixed modes. Releases held keys when the keyboard closes, the host app goes to the background, or the extension restarts |
+| Offline Chinese input | Rime full Pinyin, six double Pinyin schemes, and supplemental candidates from the system lexicon |
+| Key feedback | Configurable key sounds, speaker-based tactile feedback, and accent color |
+| Remote companion | Forwards function keys, modifiers, or all keystrokes to macOS or Windows |
 
-## Remote Companion
+## Quick Start
 
-When remote-desktop software does not carry every HID key produced by an iPad third-party keyboard, run the MagicBoard companion on the controlled computer. The keyboard sends standard HID usages over local UDP; the companion injects them through native macOS events or Windows `SendInput`.
+Send this prompt to your coding assistant.
 
-Download the single-file program for the controlled computer from the latest [GitHub Release](../../releases/latest):
+```text
+Download the latest MagicBoard.tipa and install it on my connected iPad running TrollStore.
+https://github.com/yourpapayouknow/MagicBoard
+```
 
-- macOS (Apple Silicon): [`cpmac`](https://github.com/yourpapayouknow/MagicBoard/releases/latest/download/cpmac)
-- Windows 11 x64: [`cpwin.exe`](https://github.com/yourpapayouknow/MagicBoard/releases/latest/download/cpwin.exe)
+## Manual Installation
 
-On first launch on macOS, allow the current terminal or `cpmac` under System Settings > Privacy & Security > Accessibility:
+### Requirements
+
+| Device | Requirements |
+| --- | --- |
+| iPad | iPadOS 16.0 or later on a [TrollStore-compatible version](https://github.com/opa334/TrollStore#compatibility), with TrollStore installed |
+| Mac | Building from source requires Xcode 16 with Swift 6, XcodeGen, `ldid`, the system `zip`, `unzip`, and `plutil` utilities, and network access to resolve dependencies |
+
+HID key dispatch uses a private entitlement and requires installation through TrollStore.
+
+### 1. Download and install
+
+Download [MagicBoard.tipa](https://github.com/yourpapayouknow/MagicBoard/releases/latest/download/MagicBoard.tipa), then open it with TrollStore on the iPad to install it.
+
+### 2. Enable the keyboard
+
+Open MagicBoard and follow the setup guide to **Settings → General → Keyboard → Keyboards**. Add MagicBoard and turn on **Allow Full Access**. Open a text field and use the globe key to switch to MagicBoard.
+
+iPadOS switches to the system keyboard in password fields and in apps that disable third-party keyboards.
+
+## Usage
+
+![MagicBoard input test in an iPad Pro simulator](docs/magicboard-simulator.png)
+
+### Chinese input and appearance
+
+In the main app, choose a full or double Pinyin scheme and adjust keyboard size, spacing, colors, key feedback, and modifier behavior.
+
+### Remote Companion
+
+If remote desktop software drops keystrokes, run the companion on the remote computer. MagicBoard sends standard USB HID usage codes over UDP. The companion dispatches them through macOS system events or Windows `SendInput`.
+
+| Remote computer | Download |
+| --- | --- |
+| macOS (Apple silicon) | [cpmac](https://github.com/yourpapayouknow/MagicBoard/releases/latest/download/cpmac) |
+| Windows 11 x64 | [cpwin.exe](https://github.com/yourpapayouknow/MagicBoard/releases/latest/download/cpwin.exe) |
+
+On macOS, grant the terminal or `cpmac` permission under **System Settings → Privacy & Security → Accessibility** on first run.
 
 ```zsh
 chmod +x ./cpmac
 ./cpmac --port 52088
 ```
 
-On Windows, PowerShell 7 is recommended. If the current window is not elevated, `--elevate` requests administrator access through UAC:
+On Windows, use PowerShell 7. If the session lacks administrator privileges, `--elevate` requests them through UAC.
 
 ```powershell
 .\cpwin.exe --elevate --port 52088
 ```
 
-In the MagicBoard host app on iPad, open Remote Companion, choose the target OS, enter the controlled computer's LAN address, `.local` name, or Tailscale IP, keep the same port, and tap Ping. After it connects, use the route capsule on the keyboard candidate bar to cycle Local → Remote Keys → Remote Full. Every new keyboard session starts in Local mode.
+In the MagicBoard app, open **Remote Companion**, select the remote operating system, and enter the computer's LAN address, `.local` hostname, or Tailscale IP. Use the same port and tap **Ping**. Once connected, use the routing control on the right side of the keyboard's candidate bar to switch between **Local**, **Remote Keys**, and **Remote Full**. Each keyboard session starts in **Local**.
 
 > [!WARNING]
-> MBCP v1 uses unauthenticated, unencrypted UDP packets. Use it only on a trusted LAN or private Tailscale network. Never expose port 52088 directly to the public Internet. If Windows Ping fails, allow inbound UDP 52088 only on the current trusted network.
+> MBCP v1 uses unauthenticated, unencrypted UDP. Use it on a trusted LAN or private Tailscale network. If Windows requires an inbound rule for UDP 52088, limit it to the trusted network.
 
-## Build from Source
+## Development
 
-You need macOS, Xcode 16, XcodeGen, `ldid`, a Swift 6 toolchain, and the system `zip`, `unzip`, and `plutil` tools. Network access is required to resolve dependencies.
+### Build and test
 
 ```zsh
-git clone <repository-url>
-cd magicboard
+git clone https://github.com/yourpapayouknow/MagicBoard.git
+cd MagicBoard
 ./scripts/build-tipa.zsh
 ```
 
-The script generates the Xcode project, performs a generic iOS Release build, applies separate entitlements to the host app and keyboard extension, validates bundle IDs, versions, full access, HID permission, and ZIP structure, then writes:
+The script generates the Xcode project, builds the arm64 Release target, applies the entitlements for the main app and keyboard extension, checks the package structure, and writes `build/MagicBoard.tipa`.
 
-```text
-build/MagicBoard.tipa
-```
+| Command | Purpose |
+| --- | --- |
+| `swift test --package-path Packages/MagicBoardShared` | Verify shared configuration and input state |
+| `./scripts/build-tipa.zsh` | Build and verify the TrollStore package |
 
-## Verification
+Before releasing, test HID shortcuts, third-party apps, restricted input fields, and multi-touch key combinations on an iPad running TrollStore.
 
-```zsh
-swift test --package-path Packages/MagicBoardShared
-npx @google/design.md lint DESIGN.md
-./scripts/build-tipa.zsh
-```
-
-Before a final release, repeat native third-party app, terminal/code editor, restricted-field, and physical touch-combination tests on the target TrollStore iPad. CoreSimulator cannot prove private HID or jetsam behavior on real hardware.
-
-## Project Structure
+### Project structure
 
 | Path | Purpose |
 | --- | --- |
-| `App/` | SwiftUI settings host app |
-| `Keyboard/` | UIKit Keyboard Extension, HID bridge, Rime engine, and resources |
-| `Packages/MagicBoardShared/` | Shared configuration, input state, and tests |
-| `Companion/` | macOS and Windows remote-companion sources, builds, and acceptance tools |
-| `project.yml` | XcodeGen targets, versions, dependencies, and entitlements |
-| `scripts/build-tipa.zsh` | One-command Release build and TrollStore `.tipa` packaging |
-| `DESIGN.md` | UI design system and component constraints |
+| `App/` | SwiftUI settings app |
+| `Keyboard/` | UIKit keyboard extension, Objective-C HID bridge, and Rime resources |
+| `Packages/MagicBoardShared/` | Configuration shared through an App Group, input state, and tests |
+| `Companion/` | macOS and Windows companion sources, build scripts, and verification scripts |
+| `project.yml` | XcodeGen project, versions, dependencies, and entitlements |
+| `scripts/` | Package builds and Rime resource maintenance |
 
-## Technical Notes
+### Upstream projects
 
-- Host app: SwiftUI
-- Keyboard extension: UIKit + Objective-C HID bridge
-- Chinese engine: LibrimeKit / Rime with resources bundled locally
-- Configuration sync: App Group `group.com.iwmei.magicboard`
-- Remote protocol: MBCP v1 over UDP 52088 with standard USB HID usages
-- Distribution artifact: arm64, iPad-only TrollStore `.tipa`
+Chinese input uses [LibrimeKit](https://github.com/zhanggenlove/LibrimeKit), [Rime](https://github.com/rime/librime), and OpenCC conversion data. See the [third-party resource notice](Keyboard/RimeResources/NOTICE.md) for sources and licenses.
