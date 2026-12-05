@@ -10,3 +10,5 @@
 *.err
 __pycache__/
 /Companion/macOS/cpmac
+
+/history/
