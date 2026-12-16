@@ -117,10 +117,19 @@ final class RimeEngine {
         return IMESnapshot(
             rawInput: Rime.shared.getInputKeys(),
             preedit: context.composition?.preedit ?? Rime.shared.getInputKeys(),
-            candidates: Rime.shared.candidateList().map(\.text),
+            // 当前版本的 C 迭代器从 0 开始。普通按键只取横条所需候选。
+            candidates: status.isComposing
+                ? Rime.shared.candidateListWithIndex(index: 0, andCount: CandidateChoice.stripEngineLimit).map(\.text)
+                : [],
             commit: Rime.shared.getCommitText(),
             composing: status.isComposing
         )
+    }
+
+    // 仅在用户展开时才遍历完整候选；不改变引擎所在页，也不读取待提交文本。
+    func allCandidates(for input: String) -> [String] {
+        guard isComposing, Rime.shared.getInputKeys() == input else { return [] }
+        return Rime.shared.candidateList().map(\.text)
     }
 
     // 用全拼候选验证词典、棱镜与 OpenCC 资源
@@ -132,7 +141,7 @@ final class RimeEngine {
                 return false
             }
         }
-        let valid = !Rime.shared.candidateList().isEmpty
+        let valid = !Rime.shared.candidateListWithIndex(index: 0, andCount: 1).isEmpty
         Rime.shared.cleanComposition()
         return valid
     }

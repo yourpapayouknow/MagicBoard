@@ -91,6 +91,12 @@ public enum ChineseScheme: String, CaseIterable, Codable, Identifiable, Sendable
         case .sitong: "double_pinyin_st"
         }
     }
+
+    // 保留用户顺序；去重后将缺失或新加入的方案补到末尾。
+    fileprivate static func ordered(_ preferred: [Self]) -> [Self] {
+        var seen = Set<Self>()
+        return (preferred + allCases).filter { seen.insert($0).inserted }
+    }
 }
 
 // 定义修饰键操作模式
@@ -127,13 +133,13 @@ public enum CompanionWorkMode: String, CaseIterable, Codable, Identifiable, Send
     }
 }
 
-// 定义键盘会话的伴侣路由
-public enum CompanionRoute: Equatable, Sendable {
+// 主应用选择的按键发送目标
+public enum CompanionRoute: String, CaseIterable, Sendable {
     case local
     case remoteKeys
     case remoteFull
 
-    // 返回候选栏显示名称
+    // 返回分段选择器显示名称
     public var title: String {
         switch self {
         case .local: "本机"
@@ -184,12 +190,42 @@ public enum CompanionTargetOS: String, CaseIterable, Codable, Identifiable, Send
 
 // 保存伴侣远程通信配置
 public struct CompanionConfig: Codable, Equatable, Sendable {
-    public var enabled: Bool
-    public var host: String
-    public var port: UInt16
+    public var enabled: Bool {
+        didSet { if !enabled { route = .local } }
+    }
+    public var host: String {
+        didSet { if host != oldValue { route = .local } }
+    }
+    public var port: UInt16 {
+        didSet { if port != oldValue { route = .local } }
+    }
     public var workMode: CompanionWorkMode
-    public var targetOS: CompanionTargetOS
+    public var targetOS: CompanionTargetOS {
+        didSet { if targetOS != oldValue { route = .local } }
+    }
     public var pulseDurationMs: UInt16
+
+    // 旧版开启伴侣或保存工作模式不等于授权转发。只有本次明确选择了远端才生效。
+    private var selectedRoute: String?
+
+    public var canRoute: Bool {
+        enabled && port != 0 && !host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    public var route: CompanionRoute {
+        get {
+            guard canRoute, let selectedRoute else { return .local }
+            return CompanionRoute(rawValue: selectedRoute) ?? .local
+        }
+        set {
+            guard newValue != .local, canRoute else {
+                selectedRoute = nil
+                return
+            }
+            selectedRoute = newValue.rawValue
+            workMode = newValue == .remoteFull ? .fullKeyboard : .onlyFunctions
+        }
+    }
 
     // 创建伴侣配置
     public init(
@@ -212,7 +248,7 @@ public struct CompanionConfig: Codable, Equatable, Sendable {
 
     // 限制伴侣参数到安全范围
     fileprivate func norm() -> CompanionConfig {
-        CompanionConfig(
+        var config = CompanionConfig(
             enabled: enabled,
             host: host.trimmingCharacters(in: .whitespacesAndNewlines),
             port: port == 0 ? 52088 : port,
@@ -220,6 +256,8 @@ public struct CompanionConfig: Codable, Equatable, Sendable {
             targetOS: targetOS,
             pulseDurationMs: min(500, max(5, pulseDurationMs))
         )
+        config.route = route
+        return config
     }
 }
 
@@ -294,6 +332,14 @@ public struct BoardSettings: Codable, Equatable, Sendable {
     public var version: Int
     public var chineseEnabled: Bool
     public var scheme: ChineseScheme
+    public var schemeOrder: [ChineseScheme]
+
+    // 以当前方案而非列表下标定位；拖动排序不改变当前选择。
+    public var nextScheme: ChineseScheme {
+        guard let index = schemeOrder.firstIndex(of: scheme) else { return schemeOrder.first ?? scheme }
+        return schemeOrder[(index + 1) % schemeOrder.count]
+    }
+
     public var layout: LayoutConfig
     public var appearance: AppearanceConfig
     public var keySound: Bool
@@ -309,6 +355,7 @@ public struct BoardSettings: Codable, Equatable, Sendable {
         version: Int = 1,
         chineseEnabled: Bool = true,
         scheme: ChineseScheme = .fullPinyin,
+        schemeOrder: [ChineseScheme] = ChineseScheme.allCases,
         layout: LayoutConfig = .standard,
         appearance: AppearanceConfig = .standard,
         keySound: Bool = true,
@@ -322,6 +369,7 @@ public struct BoardSettings: Codable, Equatable, Sendable {
         self.version = version
         self.chineseEnabled = chineseEnabled
         self.scheme = scheme
+        self.schemeOrder = ChineseScheme.ordered(schemeOrder)
         self.layout = layout
         self.appearance = appearance
         self.keySound = keySound
@@ -337,6 +385,7 @@ public struct BoardSettings: Codable, Equatable, Sendable {
         case version
         case chineseEnabled
         case scheme
+        case schemeOrder
         case layout
         case appearance
         case keySound
@@ -354,6 +403,8 @@ public struct BoardSettings: Codable, Equatable, Sendable {
         version = try values.decode(Int.self, forKey: .version)
         chineseEnabled = try values.decodeIfPresent(Bool.self, forKey: .chineseEnabled) ?? true
         scheme = try values.decode(ChineseScheme.self, forKey: .scheme)
+        let order = (try? values.decode([String].self, forKey: .schemeOrder)) ?? []
+        schemeOrder = ChineseScheme.ordered(order.compactMap(ChineseScheme.init(rawValue:)))
         layout = try values.decode(LayoutConfig.self, forKey: .layout)
         appearance = try values.decode(AppearanceConfig.self, forKey: .appearance)
         keySound = try values.decode(Bool.self, forKey: .keySound)
@@ -373,6 +424,7 @@ public struct BoardSettings: Codable, Equatable, Sendable {
             version: 1,
             chineseEnabled: chineseEnabled,
             scheme: scheme,
+            schemeOrder: schemeOrder,
             layout: layout.norm(),
             appearance: appearance.norm(),
             keySound: keySound,
@@ -779,6 +831,8 @@ public struct GroupState: Equatable, Sendable {
 public enum SharedConfig {
     public static let groupID = "group.com.iwmei.magicboard"
     public static let configChangedNotification = "com.iwmei.magicboard.configChanged"
+    // 独立键让扩展只写当前方案，不会覆盖主应用同时修改的布局或排序。
+    public static let schemeKey = "magicboardActiveScheme"
     private static let themeKey = "magicboard.theme"
     private static let settingsKey = "magicboard.settings.v1"
     private static let reportKey = "magicboard.keyboard.report"
@@ -788,30 +842,50 @@ public enum SharedConfig {
     // 读取完整共享设置
     public static func ldcfg(defaults: UserDefaults? = UserDefaults(suiteName: groupID)) -> BoardSettings {
         guard let defaults else { return .standard }
+        var result = BoardSettings.standard
         if
             let data = defaults.data(forKey: settingsKey),
             let settings = try? JSONDecoder().decode(BoardSettings.self, from: data)
         {
-            return settings.norm()
+            result = settings.norm()
+        } else if let theme = rawthm(defaults: defaults) {
+            result.appearance.accent = theme.primary
         }
-
-        var settings = BoardSettings.standard
-        if let theme = rawthm(defaults: defaults) {
-            settings.appearance.accent = theme.primary
+        if let raw = defaults.string(forKey: schemeKey), let active = ChineseScheme(rawValue: raw) {
+            result.scheme = active
         }
-        return settings
+        return result
     }
 
-    // 保存完整共享设置
-    public static func svcfg(_ settings: BoardSettings, defaults: UserDefaults? = UserDefaults(suiteName: groupID)) {
+    // 选择方案时单独同步；其余 App 设置的保存不回写过期的方案快照。
+    public static func svscheme(_ scheme: ChineseScheme, defaults: UserDefaults? = UserDefaults(suiteName: groupID)) {
         guard let defaults else { return }
-        let normalized = settings.norm()
+        defaults.set(scheme.rawValue, forKey: schemeKey)
+        notifyChange()
+    }
+
+    // 保存完整共享设置；旧版本的 scheme 字段仍可单独解码。
+    public static func svcfg(
+        _ settings: BoardSettings,
+        preservingScheme: Bool = false,
+        defaults: UserDefaults? = UserDefaults(suiteName: groupID)
+    ) {
+        guard let defaults else { return }
+        var normalized = settings.norm()
+        if preservingScheme, let raw = defaults.string(forKey: schemeKey), let active = ChineseScheme(rawValue: raw) {
+            normalized.scheme = active
+        }
         guard let data = try? JSONEncoder().encode(normalized) else { return }
+        if !preservingScheme { defaults.set(normalized.scheme.rawValue, forKey: schemeKey) }
         defaults.set(data, forKey: settingsKey)
         svthm(
             BoardTheme(primary: normalized.appearance.accent, accent: BoardTheme.cyanOrange.accent),
             defaults: defaults
         )
+        notifyChange()
+    }
+
+    private static func notifyChange() {
         #if canImport(CoreFoundation)
         CFNotificationCenterPostNotification(
             CFNotificationCenterGetDarwinNotifyCenter(),

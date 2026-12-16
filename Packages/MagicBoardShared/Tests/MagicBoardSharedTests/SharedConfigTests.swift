@@ -58,6 +58,62 @@ final class SharedConfigTests: XCTestCase {
         XCTAssertEqual(SharedConfig.ldthm(defaults: defaults).primary, settings.appearance.accent)
     }
 
+    // 旧配置默认七项顺序，缺失或损坏的排序不应重置原有选择和其他设置。
+    func testSchemeOrderMigration() throws {
+        let (defaults, name) = mkdefs()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let old = BoardSettings(scheme: .naturalCode, keySound: false)
+        let data = try JSONEncoder().encode(old)
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        for order in [nil, [] as [String], "invalid"] as [Any?] {
+            object["schemeOrder"] = order
+            defaults.set(try JSONSerialization.data(withJSONObject: object), forKey: "magicboard.settings.v1")
+            XCTAssertEqual(SharedConfig.ldcfg(defaults: defaults), old)
+        }
+        object["schemeOrder"] = ["naturalCode", "retired", "naturalCode", "microsoft"]
+        defaults.set(try JSONSerialization.data(withJSONObject: object), forKey: "magicboard.settings.v1")
+        let settings = SharedConfig.ldcfg(defaults: defaults)
+        XCTAssertEqual(settings.schemeOrder, [.naturalCode, .microsoft, .fullPinyin, .intelligentABC, .xiaohe, .pinyinJiajia, .sitong])
+        XCTAssertEqual(settings.scheme, .naturalCode)
+        XCTAssertEqual(settings.nextScheme, .microsoft)
+    }
+
+    // 重排不改变选中的方案；从任意当前位置按顺序循环一轮，重读仍能衔接。
+    func testSchemeCycleAndRoundTrip() {
+        let (defaults, name) = mkdefs()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let order: [ChineseScheme] = [.xiaohe, .naturalCode, .microsoft, .sitong, .intelligentABC, .pinyinJiajia, .fullPinyin]
+        let initial = BoardSettings(scheme: .naturalCode, schemeOrder: order)
+        SharedConfig.svcfg(initial, defaults: defaults)
+        var settings = SharedConfig.ldcfg(defaults: defaults)
+        XCTAssertEqual(settings, initial)
+        for expected in order.dropFirst(2) + order.prefix(2) {
+            SharedConfig.svscheme(settings.nextScheme, defaults: defaults)
+            settings = SharedConfig.ldcfg(defaults: defaults)
+            XCTAssertEqual(settings.scheme, expected)
+            XCTAssertEqual(settings.schemeOrder, order)
+        }
+        XCTAssertEqual(settings, initial)
+    }
+
+    // 键盘只改当前方案，App 仍能基于旧快照安全地调整排序或其他设置。
+    func testKeyboardSchemeAndAppSettingsAreIndependent() {
+        let (defaults, name) = mkdefs()
+        defer { defaults.removePersistentDomain(forName: name) }
+        var app = BoardSettings(scheme: .naturalCode)
+        SharedConfig.svcfg(app, defaults: defaults)
+        let original = defaults.data(forKey: "magicboard.settings.v1")
+        SharedConfig.svscheme(.microsoft, defaults: defaults)
+        XCTAssertEqual(defaults.data(forKey: "magicboard.settings.v1"), original)
+        app.schemeOrder.reverse()
+        app.layout.height = 500
+        SharedConfig.svcfg(app, preservingScheme: true, defaults: defaults)
+        app.scheme = .microsoft
+        XCTAssertEqual(SharedConfig.ldcfg(defaults: defaults), app)
+        defaults.set("unknown", forKey: SharedConfig.schemeKey)
+        XCTAssertEqual(SharedConfig.ldcfg(defaults: defaults), app)
+    }
+
     // 验证伴侣配置默认值
     func testcompaniondflt() {
         let config = CompanionConfig.standard

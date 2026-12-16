@@ -16,6 +16,7 @@
 "未就绪" = "Not Ready";
 "输入方案" = "Input Scheme";
 "启用中文输入" = "Enable Chinese Input";
+"轻点选择方案，拖动右侧手柄排序。在键盘左上角轻点方案名，即可按此顺序循环切换。" = "Tap a scheme to select it. Drag the handles to reorder. Tap the scheme name at the top left of the keyboard to cycle through this list.";
 "全拼" = "Full Pinyin";
 "微软双拼" = "Microsoft Double Pinyin";
 "自然码双拼" = "Natural Code Double Pinyin";
@@ -102,7 +103,13 @@
 "远程伴侣" = "Remote Companion";
 "远程伴侣配置" = "Remote Companion Settings";
 "启用伴侣模式" = "Enable Companion Mode";
-"将键盘按键与修饰键通过局域网分流至目标电脑伴侣" = "Forward keystrokes and modifiers to the companion service on your computer over local network";
+"启用后默认使用本机，关闭或更换目标将恢复本机。" = "Starts in Local. Turning the companion off or changing the destination resets it to Local.";
+"控制源" = "Input Destination";
+"本机" = "Local";
+"远端键" = "Remote Keys";
+"远端全" = "Remote Full";
+"远端键只转发特殊按键，远端全还会转发文字按键。选择将保留，请仅在可信网络上使用。" = "Remote Keys forwards special keys only. Remote Full also forwards typing. This choice persists. Use only on trusted networks.";
+"测试报文已发送，未验证对端接收" = "Test packet sent. Receipt is not confirmed.";
 "目标系统预设" = "Target OS";
 "macOS" = "macOS";
 "Windows" = "Windows";

@@ -343,27 +343,16 @@ private final class KeyInputView: UIInputView, UIInputViewAudioFeedback {
     var enableInputClicksWhenVisible: Bool { true }
 }
 
-// 保存一个可点击候选的提交来源
-private enum CandidateSource {
-    case engine(Int)
-    case direct
-}
-
-// 保存一个可点击候选
-private struct CandidateChoice {
-    let text: String
-    let input: String
-    let source: CandidateSource
-    let order: Int
-}
-
 // 管理键盘扩展界面
 final class KeyboardViewController: UIInputViewController {
     private let candidateBar = UIStackView()
+    private let schemeButton = UIButton(type: .system)
     private let preeditLabel = UILabel()
     private let candidateScroll = UIScrollView()
     private let candidateRow = UIStackView()
-    private let routeButton = UIButton(type: .system)
+    private let expandButton = UIButton(type: .system)
+    private let expandedCount = UILabel()
+    private let candidatePanel = CandidatePanel()
     private var lexicon: [String: [String]] = [:]
     private var candidateChoices: [CandidateChoice] = []
     private let personalDictionary = try? PersonalDictionary()
@@ -399,12 +388,20 @@ final class KeyboardViewController: UIInputViewController {
 
     // 判断特殊键是否发送至伴侣
     private var sendsRemoteKeys: Bool {
-        settings.companion.enabled && companionRoute.sendsSpecial
+        companionRoute.sendsSpecial
     }
 
     // 判断字符输入是否发送至伴侣
     private var sendsRemoteText: Bool {
-        settings.companion.enabled && companionRoute.sendsText
+        companionRoute.sendsText
+    }
+
+    // 本机模式不打开网络连接，切换目的地前先释放旧连接上的按键。
+    private func configureCompanion() {
+        var config = settings.companion
+        companionRoute = hasFullAccess ? config.route : .local
+        config.enabled = companionRoute.sendsSpecial
+        CompanionBridge.shared.cfg(with: config)
     }
 
     // 清理扩展计时器与通知监听
@@ -429,7 +426,7 @@ final class KeyboardViewController: UIInputViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         state = InputState(language: settings.chineseEnabled ? SharedConfig.ldlang() : .english)
-        CompanionBridge.shared.cfg(with: settings.companion)
+        configureCompanion()
 
         // 注册来自主 App 的跨进程配置实时变更通知
         CFNotificationCenterAddObserver(
@@ -479,6 +476,17 @@ final class KeyboardViewController: UIInputViewController {
         rows.clipsToBounds = false
         rows.translatesAutoresizingMaskIntoConstraints = false
         blur.contentView.addSubview(rows)
+
+        blur.contentView.addSubview(candidatePanel)
+        candidatePanel.onSelect = { [weak self] choice in
+            self?.commitCandidate(choice)
+        }
+        NSLayoutConstraint.activate([
+            candidatePanel.topAnchor.constraint(equalTo: rows.topAnchor),
+            candidatePanel.bottomAnchor.constraint(equalTo: rows.bottomAnchor),
+            candidatePanel.leadingAnchor.constraint(equalTo: rows.leadingAnchor),
+            candidatePanel.trailingAnchor.constraint(equalTo: rows.trailingAnchor),
+        ])
 
         trackpad.backgroundColor = .systemGray4
         trackpad.alpha = 0
@@ -552,6 +560,7 @@ final class KeyboardViewController: UIInputViewController {
     // 停止离场触摸任务
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        collapseCandidates()
         svlang()
         stopcursor()
         stopdel()
@@ -561,12 +570,16 @@ final class KeyboardViewController: UIInputViewController {
     // 读取变更后的共享配置并按需重建键盘
     private func reloadcfg() {
         let current = SharedConfig.ldcfg()
-        guard current != settings else { return }
+        let nextRoute = hasFullAccess ? current.companion.route : .local
+        guard current != settings || nextRoute != companionRoute else { return }
         let schemeChanged = current.scheme != settings.scheme
         let enabledChanged = current.chineseEnabled != settings.chineseEnabled
-        if settings.companion.enabled, !current.companion.enabled {
+        if nextRoute != companionRoute || current.companion != settings.companion {
             rsthid()
-            companionRoute = .local
+            if nextRoute.sendsText, !companionRoute.sendsText, ime.isComposing {
+                ime.reset()
+                renderCandidates(nil)
+            }
         }
         if !current.chineseEnabled, state.language == .chinese {
             if let snapshot = ime.commit() { applySnapshot(snapshot) }
@@ -575,7 +588,7 @@ final class KeyboardViewController: UIInputViewController {
             renderCandidates(nil)
         }
         settings = current
-        CompanionBridge.shared.cfg(with: current.companion)
+        configureCompanion()
         if current.chineseEnabled, schemeChanged || enabledChanged {
             ime.start(scheme: current.scheme)
             renderCandidates(nil)
@@ -634,6 +647,27 @@ final class KeyboardViewController: UIInputViewController {
         candidateBar.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(candidateBar)
 
+        var schemeStyle = UIButton.Configuration.plain()
+        schemeStyle.image = UIImage(systemName: "arrow.triangle.2.circlepath")
+        schemeStyle.preferredSymbolConfigurationForImage = .init(pointSize: 12, weight: .medium)
+        schemeStyle.imagePlacement = .trailing
+        schemeStyle.imagePadding = 6
+        schemeStyle.contentInsets = .zero
+        schemeStyle.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer {
+            var attributes = $0
+            attributes.font = .systemFont(ofSize: 16, weight: .semibold)
+            return attributes
+        }
+        schemeButton.configuration = schemeStyle
+        schemeButton.contentHorizontalAlignment = .leading
+        schemeButton.accessibilityIdentifier = "keyboard.cycleScheme"
+        schemeButton.addTarget(self, action: #selector(cycleScheme), for: .touchUpInside)
+        // 长短方案名共用同一点击范围，连续点按时不必追着文字移动。
+        let schemeWidth = schemeButton.widthAnchor.constraint(equalToConstant: 144)
+        schemeWidth.priority = .init(999)
+        schemeWidth.isActive = true
+        candidateBar.addArrangedSubview(schemeButton)
+
         preeditLabel.font = .systemFont(ofSize: 16, weight: .semibold)
         preeditLabel.setContentHuggingPriority(.required, for: .horizontal)
         preeditLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -644,11 +678,17 @@ final class KeyboardViewController: UIInputViewController {
         candidateScroll.alwaysBounceHorizontal = true
         candidateBar.addArrangedSubview(candidateScroll)
 
-        routeButton.setContentHuggingPriority(.required, for: .horizontal)
-        routeButton.setContentCompressionResistancePriority(.required, for: .horizontal)
-        routeButton.widthAnchor.constraint(equalToConstant: 72).isActive = true
-        routeButton.addTarget(self, action: #selector(nxtcprt), for: .touchUpInside)
-        candidateBar.addArrangedSubview(routeButton)
+        expandedCount.isHidden = true
+        expandedCount.font = .preferredFont(forTextStyle: .subheadline)
+        expandedCount.textAlignment = .right
+        expandedCount.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        candidateBar.addArrangedSubview(expandedCount)
+
+        let expandWidth = expandButton.widthAnchor.constraint(equalToConstant: 48)
+        expandWidth.priority = .init(999)
+        expandWidth.isActive = true
+        expandButton.addTarget(self, action: #selector(toggleCandidates), for: .touchUpInside)
+        candidateBar.addArrangedSubview(expandButton)
 
         candidateRow.axis = .horizontal
         candidateRow.alignment = .fill
@@ -671,53 +711,69 @@ final class KeyboardViewController: UIInputViewController {
             ? settings.appearance.key.uiclr.withAlphaComponent(0.82)
             : .secondarySystemFill
         preeditLabel.textColor = custom ? settings.appearance.text.uiclr : .secondaryLabel
+        if !schemeButton.isHidden {
+            schemeButton.configuration?.title = settings.scheme.title
+            schemeButton.configuration?.baseForegroundColor = custom ? settings.appearance.text.uiclr : .label
+            schemeButton.accessibilityLabel = settings.scheme.title
+            schemeButton.accessibilityHint = "轻点切换到\(settings.nextScheme.title)"
+        }
         for case let button as UIButton in candidateRow.arrangedSubviews {
             button.configuration?.baseForegroundColor = custom ? settings.appearance.text.uiclr : .label
         }
-        updcprt()
+        expandedCount.textColor = preeditLabel.textColor
+        candidatePanel.setColors(
+            foreground: custom ? settings.appearance.text.uiclr : .label,
+            surface: custom ? settings.appearance.key.uiclr : KeyPalette.ordinary
+        )
+        updateExpandButton()
     }
 
-    // 切换候选栏伴侣路由
-    @objc private func nxtcprt() {
-        var next = companionRoute
-        next.nxt(enabled: settings.companion.enabled)
-        guard next != companionRoute else { return }
-        rsthid()
-        companionRoute = next
-        updcprt()
+    // 展开时保留预编辑和同一个开关，不把横排词在面板中重复显示两次。
+    private func updateExpandButton() {
+        let expanded = !candidatePanel.isHidden
+        candidateScroll.isHidden = expanded
+        expandedCount.isHidden = !expanded
+        expandButton.isHidden = candidateChoices.isEmpty
+        expandButton.setImage(UIImage(systemName: expanded ? "chevron.up" : "chevron.down"), for: .normal)
+        expandButton.tintColor = settings.appearance.mode == .custom ? settings.appearance.text.uiclr : .label
+        expandButton.accessibilityIdentifier = expanded ? "candidate.collapse" : "candidate.expand"
+        expandButton.accessibilityLabel = expanded ? "收起候选词" : "展开候选词"
     }
 
-    // 刷新候选栏伴侣路由指示
-    private func updcprt() {
-        let active = settings.companion.enabled && companionRoute != .local
-        let accent = settings.appearance.accent.uiclr
-        var config = UIButton.Configuration.tinted()
-        config.title = companionRoute.title
-        config.cornerStyle = .capsule
-        config.contentInsets = .init(top: 4, leading: 8, bottom: 4, trailing: 8)
-        config.baseForegroundColor = active ? accent : .secondaryLabel
-        config.baseBackgroundColor = active ? accent : .tertiarySystemFill
-        config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
-            var outgoing = incoming
-            outgoing.font = .systemFont(ofSize: 12, weight: .semibold)
-            return outgoing
+    @objc private func toggleCandidates() {
+        if candidatePanel.isHidden {
+            guard let input = candidateChoices.first?.input, ime.isComposing else { return }
+            let choices = rankedCandidates(input: input, engine: ime.allCandidates(for: input), expanded: true)
+            guard !choices.isEmpty else { return }
+            rsthid()
+            rows.isHidden = true
+            candidatePanel.show(choices)
+            expandedCount.text = "\(choices.count)个候选词"
+            updateExpandButton()
+        } else {
+            collapseCandidates()
         }
-        routeButton.configuration = config
-        routeButton.isEnabled = settings.companion.enabled
-        routeButton.accessibilityLabel = "伴侣路由"
-        routeButton.accessibilityValue = switch companionRoute {
-        case .local: "本机"
-        case .remoteKeys: "远端特殊键"
-        case .remoteFull: "远端全键盘"
-        }
-        let nextHint = switch companionRoute {
-        case .local: "轻点切换到远端特殊键"
-        case .remoteKeys: "轻点切换到远端全键盘"
-        case .remoteFull: "轻点切换到本机"
-        }
-        routeButton.accessibilityHint = settings.companion.enabled
-            ? nextHint
-            : "请先在 MagicBoard 中启用远程伴侣"
+        sndfeed()
+        UIAccessibility.post(notification: .layoutChanged, argument: expandButton)
+    }
+
+    private func collapseCandidates() {
+        guard !candidatePanel.isHidden else { return }
+        candidatePanel.show([])
+        rows.isHidden = false
+        updateExpandButton()
+    }
+
+    // 输入过程中只查首批个人词条，用户主动展开时才拉取当前前缀的全部结果。
+    private func rankedCandidates(input: String, engine: [String], expanded: Bool) -> [CandidateChoice] {
+        let personal = try? personalDictionary?.candidates(
+            input: input, scheme: settings.scheme, limit: expanded ? Int(Int32.max) : CandidateChoice.stripLimit
+        )
+        let scores = (try? personalDictionary?.scores(input: input, scheme: settings.scheme)) ?? [:]
+        return CandidateChoice.ranked(
+            input: input, engine: engine, personal: personal?.map(\.text) ?? [],
+            system: syscands(input), scores: scores
+        )
     }
 
     // 读取系统通讯录与文本替换补充词典
@@ -731,6 +787,24 @@ final class KeyboardViewController: UIInputViewController {
         }
     }
 
+    // 只在显示方案名时响应；绝不因点击预编辑文本而清空未提交的拼音。
+    @objc private func cycleScheme() {
+        guard !schemeButton.isHidden, settings.chineseEnabled, state.language == .chinese,
+              ime.ready, !ime.isComposing else { return }
+        let next = settings.nextScheme
+        guard ime.setScheme(next) else {
+            ime.setScheme(settings.scheme)
+            renderCandidates(nil)
+            report()
+            return
+        }
+        settings.scheme = next
+        SharedConfig.svscheme(next)
+        renderCandidates(nil)
+        report()
+        sndfeed()
+    }
+
     // 匹配系统词典中的当前拼音候选
     private func syscands(_ input: String) -> [String] {
         guard !input.isEmpty else { return [] }
@@ -742,32 +816,20 @@ final class KeyboardViewController: UIInputViewController {
 
     // 刷新拼音预编辑与候选按钮
     private func renderCandidates(_ snapshot: IMESnapshot?) {
+        collapseCandidates()
         for item in candidateRow.arrangedSubviews {
             candidateRow.removeArrangedSubview(item)
             item.removeFromSuperview()
         }
-        preeditLabel.text = snapshot?.preedit.nonempty
-            ?? (state.language == .chinese
-                ? ime.ready ? settings.scheme.title : "引擎不可用"
-                : "ABC")
+        let showScheme = settings.chineseEnabled && state.language == .chinese && ime.ready && snapshot == nil
+        schemeButton.isHidden = !showScheme
+        preeditLabel.isHidden = showScheme
+        preeditLabel.text = snapshot?.preedit.nonempty ?? snapshot?.rawInput.nonempty
+            ?? (state.language == .chinese ? "引擎不可用" : "ABC")
 
         let input = snapshot?.rawInput ?? ""
-        let engineCandidates = Array((snapshot?.candidates ?? []).prefix(20))
-        var seen = Set(engineCandidates)
-        var choices = engineCandidates.enumerated().map {
-            CandidateChoice(text: $0.element, input: input, source: .engine($0.offset), order: $0.offset)
-        }
-        let personal = (try? personalDictionary?.candidates(input: input, scheme: settings.scheme)) ?? []
-        let supplemental = personal.map(\.text) + syscands(input)
-        for text in supplemental where seen.insert(text).inserted {
-            choices.append(CandidateChoice(text: text, input: input, source: .direct, order: choices.count))
-        }
-        let scores = (try? personalDictionary?.scores(input: input, scheme: settings.scheme)) ?? [:]
-        candidateChoices = Array(choices.sorted {
-            let left = scores[$0.text, default: 0]
-            let right = scores[$1.text, default: 0]
-            return left == right ? $0.order < $1.order : left > right
-        }.prefix(40))
+        let choices = rankedCandidates(input: input, engine: snapshot?.candidates ?? [], expanded: false)
+        candidateChoices = Array(choices.prefix(CandidateChoice.stripLimit))
 
         for (position, choice) in candidateChoices.enumerated() {
             var config = UIButton.Configuration.plain()
@@ -793,13 +855,16 @@ final class KeyboardViewController: UIInputViewController {
 
     // 选择候选并记录本地学习次数
     @objc private func selectCandidate(_ sender: UIButton) {
-        guard candidateChoices.indices.contains(sender.tag) else { return }
-        let choice = candidateChoices[sender.tag]
-        switch choice.source {
-        case let .engine(index):
+        guard sender.superview === candidateRow, candidateChoices.indices.contains(sender.tag) else { return }
+        commitCandidate(candidateChoices[sender.tag])
+    }
+
+    private func commitCandidate(_ choice: CandidateChoice) {
+        guard choice.input == candidateChoices.first?.input, ime.isComposing else { return }
+        if let index = choice.engineIndex {
             guard let snapshot = ime.select(index) else { return }
             applySnapshot(snapshot)
-        case .direct:
+        } else {
             ime.reset()
             textDocumentProxy.insertText(choice.text)
             renderCandidates(nil)
@@ -2072,58 +2137,34 @@ final class KeyboardViewController: UIInputViewController {
             sndhid(.delete)
             return
         }
-        if sendsRemoteText {
-            sndhid(.delete)
-            armdel()
-            return
-        }
-        if state.language == .chinese,
-           ime.isComposing,
-           let snapshot = ime.command(0xFF08) {
-            applySnapshot(snapshot)
-            return
-        }
-        textDocumentProxy.deleteBackward()
-        armdel()
-    }
-
-    // 安排 Delete 连续触发延迟
-    private func armdel() {
-        let timer = Timer(timeInterval: 0.45, repeats: false) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.startdel()
-            }
+        guard deleteStep() else { return }
+        let timer = Timer(fire: Date(timeIntervalSinceNow: 0.45), interval: 0.08, repeats: true) { [weak self] _ in
+            // 仅挂到主 RunLoop，同步处理，不让排队的连删越过松手或下一次按下。
+            MainActor.assumeIsolated { self?.deltick() }
         }
         deltimer = timer
         RunLoop.main.add(timer, forMode: .common)
     }
 
-    // 启动 Delete 连续删除
-    private func startdel() {
-        guard deltimer != nil else { return }
-        deltimer?.invalidate()
+    // 每次重判组字状态；删完最后一个拼音的下一拍才可删除正文。
+    private func deleteStep() -> Bool {
         if sendsRemoteText {
-            sndhid(.delete)
+            return sndhid(.delete)
+        }
+        if state.language == .chinese, ime.isComposing {
+            guard let snapshot = ime.command(0xFF08) else { return false }
+            applySnapshot(snapshot)
         } else {
             textDocumentProxy.deleteBackward()
         }
-        sndfeed(haptic: false)
-        let timer = Timer(timeInterval: 0.08, repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.deltick()
-            }
-        }
-        deltimer = timer
-        RunLoop.main.add(timer, forMode: .common)
+        return true
     }
 
     // 执行 Delete 连续删除
     private func deltick() {
-        guard deltimer?.isValid == true else { return }
-        if sendsRemoteText {
-            sndhid(.delete)
-        } else {
-            textDocumentProxy.deleteBackward()
+        guard deleteStep() else {
+            stopdel()
+            return
         }
         sndfeed(haptic: false)
     }

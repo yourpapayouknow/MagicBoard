@@ -85,6 +85,8 @@ private struct MainView: View {
     @State private var columns: NavigationSplitViewVisibility = .all
     @State private var page: Page? = .overview
     @State private var settings = SharedConfig.ldcfg()
+    @AppStorage(SharedConfig.schemeKey, store: UserDefaults(suiteName: SharedConfig.groupID))
+    private var activeScheme: ChineseScheme?
     @State private var status = HostStatus.load()
 
     init() {
@@ -128,9 +130,13 @@ private struct MainView: View {
             case .companion:
                 CompanionView(companion: $settings.companion)
             case .input:
-                InputView(chineseEnabled: $settings.chineseEnabled, scheme: $settings.scheme)
+                InputView(
+                    chineseEnabled: $settings.chineseEnabled,
+                    scheme: activeScheme ?? settings.scheme,
+                    order: $settings.schemeOrder
+                )
             case .dictionary:
-                DictionaryView(scheme: settings.scheme)
+                DictionaryView(scheme: activeScheme ?? settings.scheme)
             case .style:
                 StyleView(layout: $settings.layout, appearance: $settings.appearance)
             case .feedback:
@@ -153,7 +159,7 @@ private struct MainView: View {
         .tint(settings.appearance.accent.swclr)
         .preferredColorScheme(settings.appearance.mode.scheme)
         .onChange(of: settings) { value in
-            SharedConfig.svcfg(value)
+            SharedConfig.svcfg(value, preservingScheme: true)
         }
         .onChange(of: scenePhase) { value in
             if value == .active { refresh() }
@@ -257,6 +263,10 @@ private struct CompanionOverviewCard: View {
                             .foregroundStyle(.secondary)
                         Text("\(companion.host):\(String(companion.port)) (\(companion.targetOS.title))")
                             .font(.subheadline.weight(.medium))
+                        LabeledContent("控制源") {
+                            Text(LocalizedStringKey(companion.route.title))
+                        }
+                        .font(.subheadline)
                     }
                 }
 
@@ -300,7 +310,7 @@ private struct CompanionView: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(LocalizedStringKey("启用伴侣模式"))
                                 .font(.body.weight(.medium))
-                            Text(LocalizedStringKey("允许键盘在候选栏中按需切换本机与远端输入"))
+                            Text(LocalizedStringKey("启用后默认使用本机，关闭或更换目标将恢复本机。"))
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                         }
@@ -308,6 +318,21 @@ private struct CompanionView: View {
 
                     if companion.enabled {
                         Divider()
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("控制源")
+                                .font(.subheadline.weight(.medium))
+                            Picker("控制源", selection: $companion.route) {
+                                ForEach(CompanionRoute.allCases, id: \.self) { route in
+                                    Text(LocalizedStringKey(route.title)).tag(route)
+                                }
+                            }
+                            .pickerStyle(.segmented)
+                            .disabled(!companion.canRoute)
+                            Text("远端键只转发特殊按键，远端全还会转发文字按键。选择将保留，请仅在可信网络上使用。")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
 
                         // 目标系统预设选择器
                         VStack(alignment: .leading, spacing: 6) {
@@ -445,7 +470,7 @@ private struct CompanionView: View {
                 HStack(spacing: 6) {
                     MingCuteIcon("check_circle")
                         .foregroundStyle(.green)
-                    Text("Ping 探活成功")
+                    Text("测试报文已发送，未验证对端接收")
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(.green)
                 }
@@ -642,52 +667,55 @@ private struct StatusTile: View {
 // 展示中文输入设置
 private struct InputView: View {
     @Binding var chineseEnabled: Bool
-    @Binding var scheme: ChineseScheme
-    private let columns = [GridItem(.adaptive(minimum: 138), spacing: 10)]
+    let scheme: ChineseScheme
+    @Binding var order: [ChineseScheme]
 
     var body: some View {
-        PageShell {
-            SettingCard(title: "输入方案") {
+        List {
+            Section {
                 Toggle("启用中文输入", isOn: $chineseEnabled)
-
-                Divider()
-
-                LazyVGrid(columns: columns, spacing: 10) {
-                    ForEach(ChineseScheme.allCases) { item in
-                        Button {
-                            scheme = item
-                        } label: {
+            }
+            Section {
+                ForEach(order) { item in
+                    Button {
+                        SharedConfig.svscheme(item)
+                    } label: {
+                        HStack(spacing: 12) {
                             Text(LocalizedStringKey(item.title))
-                                .font(.subheadline.weight(scheme == item ? .semibold : .regular))
-                                .foregroundStyle(scheme == item ? Color.white : Color.primary)
-                                .frame(maxWidth: .infinity, minHeight: 44)
-                                .background(
-                                    scheme == item ? Color.accentColor : Color(uiColor: .secondarySystemGroupedBackground),
-                                    in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                )
+                                .fontWeight(scheme == item ? .semibold : .regular)
+                            Spacer(minLength: 0)
+                            if scheme == item {
+                                Image(systemName: "checkmark")
+                                    .foregroundStyle(Color.accentColor)
+                                    .accessibilityHidden(true)
+                            }
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityValue(Text(LocalizedStringKey(scheme == item ? "已选择" : "")))
-                    }
-
-                    Button(action: {}) {
-                        Text("五笔 · 未来")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .background(
-                                Color(uiColor: .secondarySystemGroupedBackground),
-                                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            )
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .disabled(true)
-                    .accessibilityHint("未来提供")
+                    .accessibilityAddTraits(scheme == item ? .isSelected : [])
+                    .accessibilityIdentifier("scheme.\(item.rawValue)")
+                    .moveDisabled(!chineseEnabled)
                 }
-                .disabled(!chineseEnabled)
-                .opacity(chineseEnabled ? 1 : 0.45)
+                .onMove { source, destination in
+                    guard chineseEnabled else { return }
+                    order.move(fromOffsets: source, toOffset: destination)
+                }
+            } header: {
+                Text("输入方案")
+            } footer: {
+                Text("轻点选择方案，拖动右侧手柄排序。在键盘左上角轻点方案名，即可按此顺序循环切换。")
             }
+            .disabled(!chineseEnabled)
+
+            Text("五笔 · 未来").foregroundStyle(.secondary)
         }
+        .listStyle(.insetGrouped)
+        .environment(\.editMode, .constant(chineseEnabled ? .active : .inactive))
+        .frame(maxWidth: 976)
+        .frame(maxWidth: .infinity)
+        .background(Color(uiColor: .systemGroupedBackground))
     }
 }
 

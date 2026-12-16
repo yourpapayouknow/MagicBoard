@@ -66,7 +66,11 @@ iPadOS switches to the system keyboard in password fields and in apps that disab
 
 ### Chinese input and appearance
 
-In the main app, choose a full or double Pinyin scheme and adjust keyboard size, spacing, colors, key feedback, and modifier behavior.
+Under **Chinese Input**, tap a full or double Pinyin scheme to select it. Drag the handles to reorder the list. When not composing, tap the scheme name at the top left of the Chinese keyboard to cycle through that list.
+
+While composing, tap the arrow at the top right to browse all candidates. Scroll vertically to see more or tap the arrow again to return to the keys without losing the composition. Hold Delete to erase the Pinyin first, then the preceding text.
+
+Use the main app to adjust keyboard size, spacing, colors, key feedback, and modifier behavior.
 
 ### Remote Companion
 
@@ -90,7 +94,9 @@ On Windows, use PowerShell 7. If the session lacks administrator privileges, `--
 .\cpwin.exe --elevate --port 52088
 ```
 
-In the MagicBoard app, open **Remote Companion**, select the remote operating system, and enter the computer's LAN address, `.local` hostname, or Tailscale IP. Use the same port and tap **Ping**. Once connected, use the routing control on the right side of the keyboard's candidate bar to switch between **Local**, **Remote Keys**, and **Remote Full**. Each keyboard session starts in **Local**.
+In the MagicBoard app, open **Remote Companion**, enable the companion, select the remote operating system, and enter the computer's LAN address, `.local` hostname, or Tailscale IP. Use the same port on both ends. **Ping** confirms that a test packet was sent, not that it was received.
+
+On that page, set **Input Destination** to **Local** (default), **Remote Keys** (special keys only), or **Remote Full** (also forwards typing). Your choice persists until you disable the companion or change the destination, which resets it to **Local**. Use only on trusted networks.
 
 > [!WARNING]
 > MBCP v1 uses unauthenticated, unencrypted UDP. Use it on a trusted LAN or private Tailscale network. If Windows requires an inbound rule for UDP 52088, limit it to the trusted network.
