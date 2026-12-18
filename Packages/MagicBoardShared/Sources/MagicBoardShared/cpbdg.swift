@@ -87,6 +87,25 @@ public final class CompanionBridge: @unchecked Sendable {
         }
     }
 
+    // 显式按下和抬起共用一批发送；临时修饰键在目标键抬起后才恢复。
+    public func sendStroke(
+        usage: CompanionHIDUsage,
+        modifiers: CompanionModifiers,
+        restoring restored: CompanionModifiers
+    ) {
+        guard isEnabled else { return }
+        let sequence = lock.withLock { state in
+            let previous = state.sequence
+            state.sequence &+= (modifiers == restored ? 2 : 3)
+            return previous
+        }
+        let packets = CompanionPacket.windowStroke(usage: usage, modifiers: modifiers, restoring: restored, after: sequence)
+        queue.async { [weak self] in
+            guard let self else { return }
+            for packet in packets { sndpkt(packet) }
+        }
+    }
+
     // 发送按键按下
     public func snddn(
         usage: CompanionHIDUsage,

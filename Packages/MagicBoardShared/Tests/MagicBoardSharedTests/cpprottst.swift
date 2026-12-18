@@ -5,6 +5,30 @@ import XCTest
 
 // 伴侣协议测试用例
 final class CompanionProtocolTests: XCTestCase {
+    func testCompactMathematicalSymbolsAndUppercaseEncodeTheirShift() throws {
+        let pairs: [(String, CompanionHIDUsage, Bool)] = [
+            ("!", .digit1, true), ("@", .digit2, true), ("%", .digit5, true),
+            (":", .semicolon, true), ("+", .equal, true), ("?", .slash, true),
+            ("1", .digit1, false), (";", .semicolon, false), ("A", .a, true), ("z", .z, false),
+        ]
+        for (text, usage, shift) in pairs {
+            let result = try XCTUnwrap(CompanionStroke.glyph(text))
+            XCTAssertEqual(result.usage, usage)
+            XCTAssertEqual(result.shift, shift)
+        }
+        XCTAssertNil(CompanionStroke.glyph("。"))
+        XCTAssertNil(CompanionStroke.glyph("!!"))
+    }
+
+    func testCompactTemporaryShiftIsRestoredAfterKeyUp() {
+        let packets = CompanionPacket.windowStroke(
+            usage: .digit1, modifiers: [.leftShift, .leftCommand], restoring: [.leftCommand], after: UInt32.max - 1
+        )
+        XCTAssertEqual(packets.map(\.action), [.keyDown, .keyUp, .heartbeat])
+        XCTAssertEqual(packets.map(\.modifiers), [[.leftShift, .leftCommand], [.leftShift, .leftCommand], [.leftCommand]])
+        XCTAssertEqual(packets.map(\.sequence), [UInt32.max, 0, 1])
+    }
+
     // 测试常量
     func testconst() {
         XCTAssertEqual(CompanionPacket.magic, 0x4D424350)

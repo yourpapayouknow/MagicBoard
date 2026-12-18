@@ -216,6 +216,28 @@ public struct CompanionHIDUsage: RawRepresentable, Hashable, Codable, Sendable, 
     public static let rightWin: CompanionHIDUsage = .rightCommand
 }
 
+// 从显示出来的字符推得 ANSI US 的实体键位；不猜 Unicode 对应的按键。
+public enum CompanionStroke {
+    public static func glyph(_ text: String) -> (usage: CompanionHIDUsage, shift: Bool)? {
+        guard text.utf8.count == 1, let byte = text.utf8.first else { return nil }
+        switch byte {
+        case 65...90: return (CompanionHIDUsage(UInt16(byte - 65 + 4)), true)
+        case 97...122: return (CompanionHIDUsage(UInt16(byte - 97 + 4)), false)
+        default: break
+        }
+        let plain = "1234567890-=[]\\;'`,./"
+        let shifted = "!@#$%^&*()_+{}|:\"~<>?"
+        let usages: [CompanionHIDUsage] = [
+            .digit1, .digit2, .digit3, .digit4, .digit5, .digit6, .digit7, .digit8, .digit9, .digit0,
+            .minus, .equal, .leftBracket, .rightBracket, .backslash, .semicolon, .quote,
+            .grave, .comma, .period, .slash,
+        ]
+        if let position = Array(plain.utf8).firstIndex(of: byte) { return (usages[position], false) }
+        if let position = Array(shifted.utf8).firstIndex(of: byte) { return (usages[position], true) }
+        return nil
+    }
+}
+
 // 伴侣二进制通信报文
 public struct CompanionPacket: Equatable, Sendable {
     public static let magic: UInt32 = 0x4D424350
@@ -342,6 +364,22 @@ public struct CompanionPacket: Equatable, Sendable {
     // 解码二进制数据报文
     public static func dec(from data: Data) -> CompanionPacket? {
         data.withUnsafeBytes { dec(from: $0) }
+    }
+
+    public static func windowStroke(
+        usage: CompanionHIDUsage,
+        modifiers: CompanionModifiers,
+        restoring restored: CompanionModifiers,
+        after sequence: UInt32
+    ) -> [CompanionPacket] {
+        var packets = [
+            snddn(usage: usage, modifiers: modifiers, sequence: sequence &+ 1),
+            sndup(usage: usage, modifiers: modifiers, sequence: sequence &+ 2),
+        ]
+        if modifiers != restored {
+            packets.append(synchrt(modifiers: restored, sequence: sequence &+ 3))
+        }
+        return packets
     }
 
     // 构造按下报文

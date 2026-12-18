@@ -635,6 +635,29 @@ final class SharedConfigTests: XCTestCase {
     }
 
     // 验证修饰键默认状态
+    func testActiveShiftLegendMatchesTheNextDigitOrLetterWithoutConsumingShift() {
+        var state = InputState()
+        XCTAssertEqual(state.activeOutput("1", alternate: "!", letter: false), "1")
+        state.tglshft()
+        XCTAssertEqual(state.activeOutput("1", alternate: "!", letter: false), "!")
+        XCTAssertEqual(state.activeOutput("q"), "Q")
+        XCTAssertTrue(state.shifted)
+        XCTAssertEqual(state.emit("1", alternate: "!", letter: false), "!")
+        XCTAssertEqual(state.activeOutput("1", alternate: "!", letter: false), "1")
+        XCTAssertEqual(state.activeOutput("q"), "q")
+
+        state.tglcaps()
+        XCTAssertEqual(state.activeOutput("q"), "Q")
+        XCTAssertEqual(state.emit("q"), "Q")
+        XCTAssertEqual(state.activeOutput("6", alternate: "……", letter: false), "6")
+        state.shftdown(.left)
+        XCTAssertEqual(state.activeOutput("6", alternate: "……", letter: false), "……")
+        XCTAssertEqual(state.emit("6", alternate: "……", letter: false), "……")
+        XCTAssertEqual(state.activeOutput("q"), "q")
+        state.shftup(.left)
+        XCTAssertEqual(state.activeOutput("q"), "Q")
+    }
+
     func testmodsinit() {
         let state = ModifierState()
 

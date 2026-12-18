@@ -3,6 +3,7 @@ public struct CandidateChoice: Equatable, Sendable {
     public let text: String
     public let input: String
     public let engineIndex: Int?
+    public let emoji: ChineseEmojiLexicon.Match?
 
     public static let stripEngineLimit = 20
     public static let stripLimit = 40
@@ -13,13 +14,14 @@ public struct CandidateChoice: Equatable, Sendable {
         engine: [String],
         personal: [String],
         system: [String],
-        scores: [String: Int]
+        scores: [String: Int],
+        emoji: [ChineseEmojiLexicon.Match] = []
     ) -> [Self] {
         var seen = Set<String>()
         var choices: [Self] = []
         func append(_ text: String, engineIndex: Int? = nil) {
             guard !text.isEmpty, seen.insert(text).inserted else { return }
-            choices.append(Self(text: text, input: input, engineIndex: engineIndex))
+            choices.append(Self(text: text, input: input, engineIndex: engineIndex, emoji: nil))
         }
         for index in engine.indices.prefix(stripEngineLimit) {
             append(engine[index], engineIndex: index)
@@ -34,6 +36,11 @@ public struct CandidateChoice: Equatable, Sendable {
         if !scores.isEmpty {
             choices.sort { scores[$0.text, default: 0] > scores[$1.text, default: 0] }
         }
+        // 只插入独立条目，不挪动原候选的相对顺序或改变它们的 Rime 索引。
+        let extras = emoji.filter { seen.insert($0.glyph).inserted }.map {
+            Self(text: $0.glyph, input: input, engineIndex: nil, emoji: $0)
+        }
+        choices.insert(contentsOf: extras, at: min(1, choices.count))
         return choices
     }
 }

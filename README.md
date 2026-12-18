@@ -60,6 +60,8 @@ https://github.com/yourpapayouknow/MagicBoard
 
 密码框和禁用第三方输入法的应用会由iPadOS切回系统键盘。
 
+在 iPad 的窄窗口中，MagicBoard 保留独立数字行及下滑副符号，移除 F 键、媒体键和独立方向键。长按空格仍能移动光标；点「符号」查看其他标点。中文未组字时点方案名快切，组字时可从右侧展开全部候选；微软、四通双拼直接保留分号键。宽窗口保留原有 Mac 布局。
+
 ## 使用指南
 
 ![MagicBoard在iPad Pro模拟器中的输入测试](docs/magicboard-simulator.png)

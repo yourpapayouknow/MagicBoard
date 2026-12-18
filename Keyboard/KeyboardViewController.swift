@@ -35,6 +35,9 @@ private enum KeyKind: Int {
     case leftCommand
     case rightCommand
     case rightOption
+    case compactSymbols
+    case compactMoreSymbols
+    case compactSymbolLanguage
     case placeholder
 
     // 返回特殊键对应的 HID usage
@@ -175,6 +178,7 @@ private struct KeySpec {
     let stackIcon: Bool
     let hidKey: MBHIDKey?
     let shiftKey: ShiftKey?
+    let literal: Bool
 
     // 创建按键描述
     init(
@@ -190,7 +194,8 @@ private struct KeySpec {
         fontSize: CGFloat = 11,
         stackIcon: Bool = false,
         hidKey: MBHIDKey? = nil,
-        shiftKey: ShiftKey? = nil
+        shiftKey: ShiftKey? = nil,
+        literal: Bool = false
     ) {
         self.title = title
         self.image = image
@@ -205,6 +210,7 @@ private struct KeySpec {
         self.stackIcon = stackIcon
         self.hidKey = hidKey
         self.shiftKey = shiftKey
+        self.literal = literal
     }
 }
 
@@ -355,6 +361,14 @@ final class KeyboardViewController: UIInputViewController {
     private let candidatePanel = CandidatePanel()
     private var lexicon: [String: [String]] = [:]
     private var candidateChoices: [CandidateChoice] = []
+    private var composingEmoji: [ChineseEmojiLexicon.Match] = []
+    private static let emojiLexicon: ChineseEmojiLexicon = {
+        let url = Bundle.main.resourceURL?
+            .appendingPathComponent("RimeResources/opencc/magicboard_emoji.tsv")
+        let text = url.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
+        if #available(iOS 16.4, *) { return ChineseEmojiLexicon(text) }
+        return ChineseEmojiLexicon(text, includesEmoji15: false)
+    }()
     private let personalDictionary = try? PersonalDictionary()
     private let rows = UIStackView()
     private let trackpad = UIView()
@@ -367,6 +381,17 @@ final class KeyboardViewController: UIInputViewController {
     private var modifierStarts: [ModifierKey: TimeInterval] = [:]
     private var modifierOwned: Set<ModifierKey> = []
     private var height: NSLayoutConstraint?
+    private var schemeWidth: NSLayoutConstraint?
+    private var preeditWidth: NSLayoutConstraint?
+    private var expandWidth: NSLayoutConstraint?
+    private enum CompactPage { case typing, symbols, moreSymbols }
+    private var compact = false
+    private var compactPage: CompactPage = .typing
+    private var chineseCompactSymbols = false
+
+    private var boardHeight: CGFloat { compact ? 272 : CGFloat(settings.layout.height) }
+    private var rowGap: CGFloat { compact ? 5 : CGFloat(settings.layout.verticalGap) }
+    private var outerInset: CGFloat { compact ? 6 : CGFloat(settings.layout.outerInset) }
     private var candidateTop: NSLayoutConstraint?
     private var candidateLeading: NSLayoutConstraint?
     private var candidateTrailing: NSLayoutConstraint?
@@ -534,10 +559,18 @@ final class KeyboardViewController: UIInputViewController {
         report()
     }
 
-    // 保持用户指定的键盘高度
+    // 只看宿主给键盘的宽度，不假设宿主设备或界面方向；设置两侧门限避免来回震荡。
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        let target = settings.layout.height
+        let width = view.bounds.width
+        guard width > 0 else { return }
+        let nextCompact = compact ? width < 550 : width < 530
+        if nextCompact != compact {
+            compact = nextCompact
+            compactPage = .typing
+            applycfg(rebuild: true)
+        }
+        let target = boardHeight
         if abs((height?.constant ?? 0) - target) > 1 {
             height?.constant = target
         }
@@ -609,16 +642,34 @@ final class KeyboardViewController: UIInputViewController {
         view.backgroundColor = board
         blurView?.effect = custom ? nil : UIBlurEffect(style: .systemChromeMaterial)
         blurView?.contentView.backgroundColor = board
-        rows.spacing = CGFloat(settings.layout.verticalGap)
-        let inset = CGFloat(settings.layout.outerInset)
+        rows.spacing = rowGap
+        let inset = outerInset
         candidateTop?.constant = inset
         candidateLeading?.constant = inset
         candidateTrailing?.constant = -inset
-        rowTop?.constant = CGFloat(settings.layout.verticalGap)
+        rowTop?.constant = rowGap
         rowBottom?.constant = -inset
         rowLeading?.constant = inset
         rowTrailing?.constant = -inset
-        height?.constant = settings.layout.height
+        height?.constant = boardHeight
+        schemeWidth?.constant = compact ? 84 : 144
+        preeditWidth?.constant = compact ? 78 : 180
+        expandWidth?.constant = compact ? 40 : 48
+        candidateBar.spacing = compact ? 4 : 8
+        candidateBar.layoutMargins = compact
+            ? .init(top: 2, left: 6, bottom: 2, right: 4)
+            : .init(top: 3, left: 10, bottom: 3, right: 8)
+        let schemeFont: CGFloat = compact ? 13 : 16
+        if var style = schemeButton.configuration {
+            style.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer {
+                var attributes = $0
+                attributes.font = .systemFont(ofSize: schemeFont, weight: .semibold)
+                return attributes
+            }
+            schemeButton.configuration = style
+        }
+        preeditLabel.font = .systemFont(ofSize: compact ? 13 : 16, weight: .semibold)
+        preeditLabel.lineBreakMode = compact ? .byTruncatingHead : .byTruncatingTail
         updateCandidateColors()
         if rebuild { bldkbd() }
     }
@@ -648,10 +699,6 @@ final class KeyboardViewController: UIInputViewController {
         container.addSubview(candidateBar)
 
         var schemeStyle = UIButton.Configuration.plain()
-        schemeStyle.image = UIImage(systemName: "arrow.triangle.2.circlepath")
-        schemeStyle.preferredSymbolConfigurationForImage = .init(pointSize: 12, weight: .medium)
-        schemeStyle.imagePlacement = .trailing
-        schemeStyle.imagePadding = 6
         schemeStyle.contentInsets = .zero
         schemeStyle.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer {
             var attributes = $0
@@ -666,12 +713,14 @@ final class KeyboardViewController: UIInputViewController {
         let schemeWidth = schemeButton.widthAnchor.constraint(equalToConstant: 144)
         schemeWidth.priority = .init(999)
         schemeWidth.isActive = true
+        self.schemeWidth = schemeWidth
         candidateBar.addArrangedSubview(schemeButton)
 
         preeditLabel.font = .systemFont(ofSize: 16, weight: .semibold)
         preeditLabel.setContentHuggingPriority(.required, for: .horizontal)
         preeditLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        preeditLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 180).isActive = true
+        preeditWidth = preeditLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 180)
+        preeditWidth?.isActive = true
         candidateBar.addArrangedSubview(preeditLabel)
 
         candidateScroll.showsHorizontalScrollIndicator = false
@@ -687,6 +736,7 @@ final class KeyboardViewController: UIInputViewController {
         let expandWidth = expandButton.widthAnchor.constraint(equalToConstant: 48)
         expandWidth.priority = .init(999)
         expandWidth.isActive = true
+        self.expandWidth = expandWidth
         expandButton.addTarget(self, action: #selector(toggleCandidates), for: .touchUpInside)
         candidateBar.addArrangedSubview(expandButton)
 
@@ -718,7 +768,19 @@ final class KeyboardViewController: UIInputViewController {
             schemeButton.accessibilityHint = "轻点切换到\(settings.nextScheme.title)"
         }
         for case let button as UIButton in candidateRow.arrangedSubviews {
-            button.configuration?.baseForegroundColor = custom ? settings.appearance.text.uiclr : .label
+            guard var style = button.configuration else { continue }
+            style.baseForegroundColor = custom ? settings.appearance.text.uiclr : .label
+            style.contentInsets = compact
+                ? .init(top: 1, leading: 6, bottom: 1, trailing: 6)
+                : .init(top: 2, leading: 10, bottom: 2, trailing: 10)
+            let size: CGFloat = compact ? 17 : 21
+            let weight: UIFont.Weight = button.tag == 0 ? .semibold : .regular
+            style.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer {
+                var attributes = $0
+                attributes.font = .systemFont(ofSize: size, weight: weight)
+                return attributes
+            }
+            button.configuration = style
         }
         expandedCount.textColor = preeditLabel.textColor
         candidatePanel.setColors(
@@ -772,7 +834,7 @@ final class KeyboardViewController: UIInputViewController {
         let scores = (try? personalDictionary?.scores(input: input, scheme: settings.scheme)) ?? [:]
         return CandidateChoice.ranked(
             input: input, engine: engine, personal: personal?.map(\.text) ?? [],
-            system: syscands(input), scores: scores
+            system: syscands(input), scores: scores, emoji: composingEmoji
         )
     }
 
@@ -792,6 +854,7 @@ final class KeyboardViewController: UIInputViewController {
         guard !schemeButton.isHidden, settings.chineseEnabled, state.language == .chinese,
               ime.ready, !ime.isComposing else { return }
         let next = settings.nextScheme
+        let needsNewHomeRow = compactSemicolon(for: settings.scheme) != compactSemicolon(for: next)
         guard ime.setScheme(next) else {
             ime.setScheme(settings.scheme)
             renderCandidates(nil)
@@ -801,6 +864,9 @@ final class KeyboardViewController: UIInputViewController {
         settings.scheme = next
         SharedConfig.svscheme(next)
         renderCandidates(nil)
+        if compact, compactPage == .typing, needsNewHomeRow {
+            bldkbd(keepCompactModifiers: true)
+        }
         report()
         sndfeed()
     }
@@ -828,6 +894,11 @@ final class KeyboardViewController: UIInputViewController {
             ?? (state.language == .chinese ? "引擎不可用" : "ABC")
 
         let input = snapshot?.rawInput ?? ""
+        if let snapshot, snapshot.composing, !input.isEmpty, state.language == .chinese, !sendsRemoteText {
+            composingEmoji = Self.emojiLexicon.matching(snapshot.candidates)
+        } else {
+            composingEmoji = []
+        }
         let choices = rankedCandidates(input: input, engine: snapshot?.candidates ?? [], expanded: false)
         candidateChoices = Array(choices.prefix(CandidateChoice.stripLimit))
 
@@ -861,6 +932,14 @@ final class KeyboardViewController: UIInputViewController {
 
     private func commitCandidate(_ choice: CandidateChoice) {
         guard choice.input == candidateChoices.first?.input, ime.isComposing else { return }
+        if let emoji = choice.emoji {
+            guard let snapshot = ime.select(emoji.engineIndex) else { return }
+            let commit = emoji.replacing(snapshot.commit, stillComposing: snapshot.composing)
+            if !commit.isEmpty { textDocumentProxy.insertText(commit) }
+            renderCandidates(snapshot.composing ? snapshot : nil)
+            sndfeed()
+            return
+        }
         if let index = choice.engineIndex {
             guard let snapshot = ime.select(index) else { return }
             applySnapshot(snapshot)
@@ -879,22 +958,108 @@ final class KeyboardViewController: UIInputViewController {
         renderCandidates(snapshot.composing ? snapshot : nil)
     }
 
-    // 生成固定键盘布局
-    private func bldkbd() {
-        stopcursor()
-        stopdel()
-        rsthid()
+    // 生成固定键盘布局；空闲换层不抬起已锁存的 Ctrl/Option/Cmd。
+    private func bldkbd(keepCompactModifiers: Bool = false) {
+        if keepCompactModifiers, canChangeCompactPage {
+            stopcursor()
+            stopdel()
+            for button in buttons { hidepop(button) }
+        } else {
+            rsthid()
+        }
         buttons.removeAll(keepingCapacity: true)
         for item in rows.arrangedSubviews {
             rows.removeArrangedSubview(item)
             item.removeFromSuperview()
         }
 
-        rows.addArrangedSubview(mkrow(fnrow()))
-        for specs in ltrrows() {
-            rows.addArrangedSubview(mkrow(specs))
+        if compact {
+            for (index, specs) in compactRows().enumerated() {
+                // No semicolon for schemes that don't need it: retain a centered nine-letter home row.
+                let stagger = compactPage == .typing && index == 2 && specs.count == 9
+                rows.addArrangedSubview(mkrow(specs, stagger: stagger))
+            }
+        } else {
+            rows.addArrangedSubview(mkrow(fnrow()))
+            for specs in ltrrows() { rows.addArrangedSubview(mkrow(specs)) }
+            rows.addArrangedSubview(mkrow(btmrow()))
         }
-        rows.addArrangedSubview(mkrow(btmrow()))
+        updmods()
+    }
+
+    private var canChangeCompactPage: Bool {
+        compact && modifierStarts.isEmpty && modifierOwned.isEmpty && arrshft.isEmpty
+            && !state.shiftHeld && cursorpoint == nil
+            && !buttons.contains { $0.hidactive || $0.fnupper != nil }
+    }
+
+    // 这两个方案用分号拼 ing。其他方案仍可在符号页输入分号。
+    private func compactSemicolon(for scheme: ChineseScheme) -> Bool {
+        state.language == .chinese && (scheme == .microsoft || scheme == .sitong)
+    }
+
+    // 窄窗口优先输入：数字始终独立一行，不提供 Fn 或低频导航键。
+    private func compactRows() -> [[KeySpec]] {
+        let desktop = ltrrows()
+        let numbers = Array(desktop[0].dropFirst().prefix(10))
+        let shift = ctl(image: "shift", kind: .shift, weight: 1.32, hidKey: .leftShift, shiftKey: .left)
+        let delete = ctl(image: "delete.left", kind: .delete, weight: 1.32)
+        let typingLanguage = ctl(
+            settings.chineseEnabled && state.language == .english ? "中" : "ABC",
+            kind: .language, weight: 1.18, fontSize: 13
+        )
+        let shortcut = sendsRemoteKeys && settings.companion.targetOS == .windows
+            ? ctl("Ctrl", kind: .control, weight: 1.15, fontSize: 11)
+            : ctl(image: "command", kind: .leftCommand, weight: 1.15)
+        let symbols = ctl(compactPage == .typing ? "符号" : "ABC", kind: .compactSymbols, weight: 1.15, fontSize: 12)
+        let language = compactPage != .typing && !sendsRemoteText
+            ? ctl(chineseCompactSymbols ? "英文" : "中文", kind: .compactSymbolLanguage, weight: 1.18, fontSize: 12)
+            : typingLanguage
+        let rail = [
+            ctl(image: "globe", kind: .next, weight: 1.05),
+            language, shortcut,
+            ctl("space", kind: .space, weight: 3.15, fontSize: 13),
+            symbols,
+            ctl(image: "return", kind: .enter, weight: 1.28),
+        ]
+        switch compactPage {
+        case .typing:
+            let semicolon = compactSemicolon(for: settings.scheme) ? [txt(";", alternate: ":")] : []
+            return [
+                numbers,
+                "QWERTYUIOP".map { ltr(String($0)) },
+                "ASDFGHJKL".map { ltr(String($0)) } + semicolon,
+                [shift] + "ZXCVBNM".map { ltr(String($0)) } + [delete],
+                rail,
+            ]
+        case .symbols, .moreSymbols:
+            let more = compactPage == .moreSymbols
+            // 全接管通过标准实体键盘 HID 发送；不显示无法发往电脑的 Unicode 字符。
+            let chinese = chineseCompactSymbols && !sendsRemoteText
+            let page = CompactSymbolLayout.rows(chinese: chinese, more: more)
+            let change = ctl(more ? "常用" : "更多", kind: .compactMoreSymbols, weight: 1.32, fontSize: 12)
+            let digits = zip("1234567890", "!@#$%^&*()").map { pair in
+                let digit = String(pair.0)
+                let alternate = String(pair.1)
+                return KeySpec(
+                    state.activeOutput(digit, alternate: alternate, letter: false),
+                    output: digit, alternate: alternate,
+                    fontSize: 27, hidKey: txthid(digit), literal: true
+                )
+            }
+            let symbolKeys: ([String]) -> [KeySpec] = { values in
+                values.map { value in
+                    KeySpec(value, output: value, fontSize: 27, hidKey: self.txthid(value), literal: true)
+                }
+            }
+            return [
+                digits,
+                symbolKeys(page[0]),
+                symbolKeys(page[1]),
+                [shift, change] + symbolKeys(page[2]) + [delete],
+                rail,
+            ]
+        }
     }
 
     // 创建 Mac 双层功能键行
@@ -1077,7 +1242,10 @@ final class KeyboardViewController: UIInputViewController {
         let alternate = chinese ? (zhAlt ?? alternate) : alternate
         let label: String
         let size: CGFloat
-        if state.shifted, let alternate {
+        if compact {
+            label = state.activeOutput(output, alternate: alternate, letter: false)
+            size = 27
+        } else if state.shifted, let alternate {
             label = alternate
             size = 27
         } else if let alternate {
@@ -1123,12 +1291,12 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     // 创建自适应按键行
-    private func mkrow(_ specs: [KeySpec]) -> UIStackView {
+    private func mkrow(_ specs: [KeySpec], stagger: Bool = false) -> UIStackView {
         let row = UIStackView()
         row.axis = .horizontal
         row.alignment = .fill
         row.distribution = .fill
-        row.spacing = CGFloat(settings.layout.horizontalGap)
+        row.spacing = compact ? 4 : CGFloat(settings.layout.horizontalGap)
 
         var base: (item: UIView, weight: CGFloat)?
         for spec in specs {
@@ -1142,6 +1310,18 @@ final class KeyboardViewController: UIInputViewController {
             } else {
                 base = (item, spec.weight)
             }
+        }
+        if stagger, let reference = base?.item, let lastKey = row.arrangedSubviews.last {
+            let leading = UIView()
+            let trailing = UIView()
+            row.insertArrangedSubview(leading, at: 0)
+            row.addArrangedSubview(trailing)
+            row.setCustomSpacing(0, after: leading)
+            row.setCustomSpacing(0, after: lastKey)
+            NSLayoutConstraint.activate([
+                leading.widthAnchor.constraint(equalTo: reference.widthAnchor, multiplier: 0.5, constant: 2),
+                trailing.widthAnchor.constraint(equalTo: leading.widthAnchor),
+            ])
         }
         return row
     }
@@ -1180,15 +1360,18 @@ final class KeyboardViewController: UIInputViewController {
         config.title = spec.title.isEmpty ? nil : spec.title
         config.image = spec.image.flatMap(UIImage.init(systemName:))
         config.imagePlacement = spec.stackIcon ? .top : .leading
-        config.imagePadding = spec.stackIcon ? 8 : 3
+        config.imagePadding = spec.stackIcon ? (compact ? 2 : 8) : 3
         config.preferredSymbolConfigurationForImage = .init(
-            pointSize: spec.kind.isArrow ? 12 : 17,
+            pointSize: compact ? (spec.kind.isArrow ? 9 : 13) : (spec.kind.isArrow ? 12 : 17),
             weight: .regular
         )
-        config.contentInsets = .init(top: 4, leading: 7, bottom: 5, trailing: 7)
+        config.contentInsets = compact
+            ? .init(top: 1, leading: 2, bottom: 1, trailing: 2)
+            : .init(top: 4, leading: 7, bottom: 5, trailing: 7)
+        let keyFont = compactFont(spec.fontSize)
         config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
             var outgoing = incoming
-            outgoing.font = .systemFont(ofSize: spec.fontSize, weight: .medium)
+            outgoing.font = .systemFont(ofSize: keyFont, weight: .medium)
             return outgoing
         }
 
@@ -1216,6 +1399,8 @@ final class KeyboardViewController: UIInputViewController {
 
         let selected = (spec.kind == .shift && state.shifted)
             || (spec.kind == .language && state.capsLocked)
+            || (spec.kind == .compactSymbols && compactPage != .typing)
+            || (spec.kind == .compactMoreSymbols && compactPage == .moreSymbols)
             || (spec.kind.modifierKey.map { modifiers.contains($0) } ?? false)
         button.configuration = config
         button.isSelected = selected
@@ -1245,7 +1430,7 @@ final class KeyboardViewController: UIInputViewController {
             button.addGestureRecognizer(drag)
         } else if spec.kind == .text {
             button.addTarget(self, action: #selector(prskey(_:)), for: .touchUpInside)
-            if !spec.letter || settings.letterSwipeUppercase {
+            if !spec.literal && (!spec.letter || settings.letterSwipeUppercase) {
                 let drag = UIPanGestureRecognizer(target: self, action: #selector(dragkey(_:)))
                 drag.maximumNumberOfTouches = 1
                 drag.cancelsTouchesInView = true
@@ -1339,7 +1524,8 @@ final class KeyboardViewController: UIInputViewController {
     // 生成按键辅助标签
     private func aclabel(_ spec: KeySpec) -> String {
         switch spec.kind {
-        case .shift: "Shift"
+        case .shift:
+            compact ? (spec.shiftKey == .right ? "右 Shift" : "左 Shift") : "Shift"
         case .language: settings.chineseEnabled ? "切换输入语言，长按切换 Caps Lock" : "长按切换 Caps Lock"
         case .delete: "删除"
         case .tab: "Tab"
@@ -1369,6 +1555,9 @@ final class KeyboardViewController: UIInputViewController {
         case .leftCommand: "左 Command"
         case .rightCommand: "右 Command"
         case .rightOption: "右 Option"
+        case .compactSymbols: compactPage == .typing ? "打开标点符号" : "返回字母键"
+        case .compactSymbolLanguage: chineseCompactSymbols ? "当前中文符号，切换英文符号" : "当前英文符号，切换中文符号"
+        case .compactMoreSymbols: compactPage == .moreSymbols ? "返回常用符号" : "更多符号"
         case .placeholder: spec.title.isEmpty ? "任务 3 功能键" : "\(spec.title)，任务 3 功能键"
         case .text: spec.title
         }
@@ -1415,8 +1604,8 @@ final class KeyboardViewController: UIInputViewController {
     private func shwpop(_ button: KeyView, spec: KeySpec) {
         hidepop(button)
         let keyframe = button.convert(button.bounds, to: view)
-        let width = min(max(keyframe.width * 1.18, 54), 82)
-        let height = min(max(keyframe.height * 1.35, 62), 84)
+        let width = compact ? min(max(keyframe.width * 1.15, 32), 48) : min(max(keyframe.width * 1.18, 54), 82)
+        let height = compact ? min(max(keyframe.height * 1.25, 48), 60) : min(max(keyframe.height * 1.35, 62), 84)
         let maxx = max(4, view.bounds.width - width - 4)
         let origin = CGPoint(
             x: min(max(keyframe.midX - width / 2, 4), maxx),
@@ -1484,7 +1673,7 @@ final class KeyboardViewController: UIInputViewController {
             button.touchvalid,
             let spec = button.spec
         else { return }
-        if spec.kind != .shift { state.shftuse() }
+        if spec.kind != .shift && spec.kind != .compactSymbols && spec.kind != .compactMoreSymbols && spec.kind != .compactSymbolLanguage { state.shftuse() }
         switch spec.kind {
         case .text:
             inptxt(spec, drag: false)
@@ -1529,6 +1718,20 @@ final class KeyboardViewController: UIInputViewController {
              .leftArrow, .rightArrow, .upArrow, .downArrow,
              .control, .leftOption, .leftCommand, .rightCommand, .rightOption:
             break
+        case .compactSymbols:
+            guard canChangeCompactPage else { return }
+            if compactPage == .typing { chineseCompactSymbols = state.language == .chinese }
+            compactPage = compactPage == .typing ? .symbols : .typing
+            bldkbd(keepCompactModifiers: true)
+        case .compactSymbolLanguage:
+            guard canChangeCompactPage, compactPage != .typing, !sendsRemoteText else { return }
+            chineseCompactSymbols.toggle()
+            compactPage = .symbols
+            bldkbd(keepCompactModifiers: true)
+        case .compactMoreSymbols:
+            guard canChangeCompactPage, compactPage != .typing else { return }
+            compactPage = compactPage == .symbols ? .moreSymbols : .symbols
+            bldkbd(keepCompactModifiers: true)
         case .next, .placeholder:
             break
         }
@@ -1536,6 +1739,27 @@ final class KeyboardViewController: UIInputViewController {
 
     // 通过当前输入路径发送字符键
     private func inptxt(_ spec: KeySpec, drag: Bool) {
+        if compact && sendsRemoteKeys && (sendsRemoteText || modifiers.isActive) {
+            let shifted = state.shifted
+            let realModifiers = curcpmods()
+            // 修饰键快捷组合沿用实体键位；普通符号则编码用户实际看到的字面字符。
+            if modifiers.isActive, let key = spec.hidKey {
+                sendCompactRemoteStroke(CompanionHIDUsage(UInt16(key.rawValue)), with: realModifiers)
+                return
+            }
+            let output = drag
+                ? state.dragout(spec.output, alternate: spec.alternate, letter: spec.letter)
+                : state.emit(spec.output, alternate: spec.alternate, letter: spec.letter)
+            let encoded = CompanionStroke.glyph(output)
+            let usage = encoded?.usage ?? spec.hidKey.map { CompanionHIDUsage(UInt16($0.rawValue)) }
+            if let usage {
+                var strokeModifiers = realModifiers.subtracting([.leftShift, .rightShift])
+                if encoded?.shift ?? (drag || shifted) { strokeModifiers.insert(.leftShift) }
+                sendCompactRemoteStroke(usage, with: strokeModifiers)
+            }
+            if shifted != state.shifted { rfrshft() }
+            return
+        }
         if modifiers.isActive {
             if let key = spec.hidKey { sndhid(key) }
             return
@@ -1559,6 +1783,12 @@ final class KeyboardViewController: UIInputViewController {
         let output = drag
             ? state.dragout(spec.output, alternate: spec.alternate, letter: spec.letter)
             : state.emit(spec.output, alternate: spec.alternate, letter: spec.letter)
+        if spec.literal {
+            if ime.isComposing, let snapshot = ime.commit() { applySnapshot(snapshot) }
+            textDocumentProxy.insertText(output)
+            if shifted != state.shifted { rfrshft() }
+            return
+        }
         if state.language == .chinese, !shifted, !drag {
             if output.unicodeScalars.allSatisfy(\.isASCII), let snapshot = ime.input(output) {
                 applySnapshot(snapshot)
@@ -1569,6 +1799,14 @@ final class KeyboardViewController: UIInputViewController {
         }
         textDocumentProxy.insertText(output)
         if shifted != state.shifted { rfrshft() }
+    }
+
+    // 先完成 KeyDown/KeyUp，再复位临时 Shift，避免伴侣异步脉冲下的修饰键泄漏。
+    private func sendCompactRemoteStroke(_ usage: CompanionHIDUsage, with mask: CompanionModifiers) {
+        CompanionBridge.shared.sendStroke(usage: usage, modifiers: mask, restoring: curcpmods())
+        state.shftuse()
+        consumeOnce()
+        updmods()
     }
 
     // 记录待提交的 HID 特殊键
@@ -2090,10 +2328,11 @@ final class KeyboardViewController: UIInputViewController {
             guard let spec = button.spec, var config = button.configuration else { continue }
             if spec.kind == .text {
                 let legend = keylegend(spec)
+                let size = compactFont(legend.size)
                 config.title = legend.title
                 config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
                     var outgoing = incoming
-                    outgoing.font = .systemFont(ofSize: legend.size, weight: .medium)
+                    outgoing.font = .systemFont(ofSize: size, weight: .medium)
                     return outgoing
                 }
                 button.accessibilityLabel = legend.title
@@ -2115,8 +2354,18 @@ final class KeyboardViewController: UIInputViewController {
         }
     }
 
+    private func compactFont(_ size: CGFloat) -> CGFloat {
+        guard compact else { return size }
+        if size >= 27 { return 19 }
+        if size >= 22 { return 15 }
+        return min(size, 14)
+    }
+
     // 生成当前字符键图例
     private func keylegend(_ spec: KeySpec) -> (title: String, size: CGFloat) {
+        if compact {
+            return (state.activeOutput(spec.output, alternate: spec.alternate, letter: spec.letter), 27)
+        }
         if spec.letter {
             return (state.uppercase ? spec.output.uppercased() : spec.output.lowercased(), 27)
         }
@@ -2221,17 +2470,19 @@ final class KeyboardViewController: UIInputViewController {
         } else {
             upper = mkdraglbl(
                 spec.letter ? spec.output.uppercased() : (spec.alternate ?? spec.output),
-                size: spec.letter ? 27 : (spec.alternate == nil ? 27 : 22),
+                size: compact || spec.letter ? 27 : (spec.alternate == nil ? 27 : 22),
                 button: button
             )
         }
         let lower = mkdraglbl(
-            function
+            compact
+                ? state.activeOutput(spec.output, alternate: spec.alternate, letter: spec.letter)
+                : function
                 ? spec.title
                 : spec.letter
                 ? (state.uppercase ? spec.output.uppercased() : spec.output.lowercased())
                 : spec.output,
-            size: function ? spec.fontSize : (spec.letter ? 27 : (spec.alternate == nil ? 27 : 22)),
+            size: compact ? 27 : (function ? spec.fontSize : (spec.letter ? 27 : (spec.alternate == nil ? 27 : 22))),
             button: button
         )
         button.dragupper = upper
@@ -2245,6 +2496,13 @@ final class KeyboardViewController: UIInputViewController {
     // 更新下拖临时图例
     private func upddrag(_ button: KeyView, spec: KeySpec, distance: CGFloat) {
         guard let upper = button.dragupper, let lower = button.draglower else { return }
+        if compact {
+            // At the same position, preview only the character that would be committed.
+            let willCommit = distance >= dragdist
+            upper.alpha = willCommit ? 1 : 0
+            lower.alpha = willCommit ? 0 : 1
+            return
+        }
         let progress = min(distance / dragdist, 1)
         let offset = min(11, button.bounds.height * 0.22)
         if spec.kind.systemKey != nil, state.shifted {
@@ -2273,6 +2531,10 @@ final class KeyboardViewController: UIInputViewController {
 
     // 复位下拖临时图例
     private func rstdrag(_ button: KeyView, spec: KeySpec, animated: Bool) {
+        if compact {
+            clrdrag(button)
+            return
+        }
         guard let upper = button.dragupper, let lower = button.draglower else {
             button.titleLabel?.alpha = 1
             return
@@ -2331,7 +2593,7 @@ final class KeyboardViewController: UIInputViewController {
     private func mkdraglbl(_ text: String, size: CGFloat, button: KeyView) -> UILabel {
         let label = UILabel(frame: button.bounds)
         label.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        label.font = .systemFont(ofSize: size, weight: .medium)
+        label.font = .systemFont(ofSize: compactFont(size), weight: .medium)
         label.text = text
         label.textAlignment = .center
         label.textColor = settings.appearance.mode == .custom ? settings.appearance.text.uiclr : .label

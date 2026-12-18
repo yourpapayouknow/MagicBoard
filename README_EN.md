@@ -60,6 +60,8 @@ Open MagicBoard and follow the setup guide to **Settings → General → Keyboar
 
 iPadOS switches to the system keyboard in password fields and in apps that disable third-party keyboards.
 
+In a narrow iPad window, MagicBoard keeps a dedicated number row and swipe symbols, without F-keys, media keys, or an arrow cluster. Long-press the space bar for cursor control and tap the symbols key for punctuation. Tap the Chinese scheme name to cycle it before composition, or the candidate chevron to expand choices during composition. Microsoft and Sitong double pinyin keep a direct semicolon key. Wide windows retain the existing Mac layout.
+
 ## Usage
 
 ![MagicBoard input test in an iPad Pro simulator](docs/magicboard-simulator.png)

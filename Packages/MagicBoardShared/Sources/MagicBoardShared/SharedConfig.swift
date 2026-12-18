@@ -699,18 +699,19 @@ public struct InputState: Equatable, Sendable {
         language = language == .english ? .chinese : .english
     }
 
+    // 当前键位的实际输出；读取图例时不消费 Shift。
+    public func activeOutput(_ value: String, alternate: String? = nil, letter: Bool = true) -> String {
+        if letter { return uppercase ? value.uppercased() : value.lowercased() }
+        return shifted ? (alternate ?? value) : value
+    }
+
     // 生成字符并消费 Shift
     public mutating func emit(
         _ value: String,
         alternate: String? = nil,
         letter: Bool = true
     ) -> String {
-        let output: String
-        if letter {
-            output = uppercase ? value.uppercased() : value.lowercased()
-        } else {
-            output = shifted ? (alternate ?? value) : value
-        }
+        let output = activeOutput(value, alternate: alternate, letter: letter)
         if shiftHeld {
             shftuse()
         } else {
