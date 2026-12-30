@@ -27,6 +27,7 @@ MagicBoard brings a six-row keyboard to iPad with offline Rime Chinese input, co
 | Function keys | Sends Esc, Tab, F1–F12, Ctrl, Option, Command, and arrow keys via HID |
 | Modifier keys | Hold, toggle, and mixed modes. Releases held keys when the keyboard closes, the host app goes to the background, or the extension restarts |
 | Offline Chinese input | Rime full Pinyin, six double Pinyin schemes, and supplemental candidates from the system lexicon |
+| Local clipboard | Automatically saves plain text and images. Pause capture, delete an item, or clear history |
 | Key feedback | Configurable key sounds, speaker-based tactile feedback, and accent color |
 | Remote companion | Forwards function keys, modifiers, or all keystrokes to macOS or Windows |
 
@@ -60,6 +61,8 @@ Open MagicBoard and follow the setup guide to **Settings → General → Keyboar
 
 iPadOS switches to the system keyboard in password fields and in apps that disable third-party keyboards.
 
+> **Privacy** The TrollStore package declares pasteboard access for both the app and the keyboard extension. Only the extension reads the clipboard. With Full Access enabled, it automatically saves copied text and images while the keyboard is visible. This may include verification codes and other sensitive information. Tap **暂停收录** in the clipboard panel to pause capture.
+
 In a narrow iPad window, MagicBoard keeps a dedicated number row and swipe symbols, without F-keys, media keys, or an arrow cluster. Long-press the space bar for cursor control and tap the symbols key for punctuation. Tap the Chinese scheme name to cycle it before composition, or the candidate chevron to expand choices during composition. Microsoft and Sitong double pinyin keep a direct semicolon key. Wide windows retain the existing Mac layout.
 
 ## Usage
@@ -73,6 +76,25 @@ Under **Chinese Input**, tap a full or double Pinyin scheme to select it. Drag t
 While composing, tap the arrow at the top right to browse all candidates. Scroll vertically to see more or tap the arrow again to return to the keys without losing the composition. Hold Delete to erase the Pinyin first, then the preceding text.
 
 Use the main app to adjust keyboard size, spacing, colors, key feedback, and modifier behavior.
+
+### Local clipboard
+
+When you aren't composing, tap the clipboard icon on the right of the candidate bar. Tap text to insert it locally. Tap an image to copy the original to this iPad, then choose **Paste** in an app that accepts images. Tap the keyboard icon to return.
+
+The keyboard listens for clipboard changes while visible. It checks the current item when it reappears, the host app returns to the foreground, or you open the clipboard panel. If you copy several items between checks, only the last one may be saved.
+
+History stays on the iPad and is never sent to the remote companion. Duplicates move to the top. History holds up to 30 entries or 64 MiB. Each text entry can contain up to 1 MiB. Images must fit within 8 MiB and 48 megapixels. Files, folders, and previews with file URLs are excluded.
+
+Tap the corner of an entry to remove it, or tap the trash icon and confirm to clear history. Deleting history leaves the system clipboard intact.
+
+#### How to stop clipboard permission prompts
+
+1. Open TrollStore and tap **MagicBoard** in the app list.
+2. Select `Switch to "User" Registration`. Skip this step if MagicBoard is already registered as **User**.
+3. Open **Settings** on your iPad and tap **MagicBoard**.
+4. Set **Paste from Other Apps** to **Allow**.
+
+If you previously denied paste access and capture is paused, tap **恢复收录** in the clipboard panel.
 
 ### Remote Companion
 

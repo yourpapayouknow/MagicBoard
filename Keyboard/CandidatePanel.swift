@@ -2,7 +2,8 @@
 import MagicBoardShared
 import UIKit
 
-private final class CandidateFlow: UICollectionViewFlowLayout {
+// 在候选词和剪贴板网格尺寸变化时重新排版
+final class CandidateFlow: UICollectionViewFlowLayout {
     override func shouldInvalidateLayout(forBoundsChange newBounds: CGRect) -> Bool {
         newBounds.size != collectionView?.bounds.size || super.shouldInvalidateLayout(forBoundsChange: newBounds)
     }

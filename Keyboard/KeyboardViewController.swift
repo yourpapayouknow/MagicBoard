@@ -359,6 +359,9 @@ final class KeyboardViewController: UIInputViewController {
     private let expandButton = UIButton(type: .system)
     private let expandedCount = UILabel()
     private let candidatePanel = CandidatePanel()
+    private let clips = ClipPanel()
+    private var keyboardVisible = false
+    private var hostActive = false
     private var lexicon: [String: [String]] = [:]
     private var candidateChoices: [CandidateChoice] = []
     private var composingEmoji: [ChineseEmojiLexicon.Match] = []
@@ -473,6 +476,9 @@ final class KeyboardViewController: UIInputViewController {
         view.isMultipleTouchEnabled = true
         view.clipsToBounds = false
         let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(stpclp), name: .NSExtensionHostWillResignActive, object: nil)
+        center.addObserver(self, selector: #selector(stpclp), name: .NSExtensionHostDidEnterBackground, object: nil)
+        center.addObserver(self, selector: #selector(strtclp), name: .NSExtensionHostDidBecomeActive, object: nil)
         center.addObserver(
             self,
             selector: #selector(rsthid),
@@ -512,6 +518,16 @@ final class KeyboardViewController: UIInputViewController {
             candidatePanel.leadingAnchor.constraint(equalTo: rows.leadingAnchor),
             candidatePanel.trailingAnchor.constraint(equalTo: rows.trailingAnchor),
         ])
+
+        // 剪贴板独占候选区域，文字只送至本机文本代理
+        clips.mnt(candidateBar, before: expandButton, rows: rows, in: blur.contentView)
+        clips.globe.addTarget(self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents)
+        clips.insert = { [weak self] text in
+            guard let self, clplcl else { return }
+            stclp(false)
+            textDocumentProxy.insertText(text)
+            sndfeed()
+        }
 
         trackpad.backgroundColor = .systemGray4
         trackpad.alpha = 0
@@ -587,12 +603,65 @@ final class KeyboardViewController: UIInputViewController {
     override func textDidChange(_ textInput: UITextInput?) {
         super.textDidChange(textInput)
         reloadcfg()
+        if keyboardVisible { updclp() }
         report()
+    }
+
+    // 键盘显示后开始监听
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        keyboardVisible = true
+        strtclp()
+    }
+
+    // 排除未授权和安全输入场景
+    private var clplcl: Bool {
+        keyboardVisible && hostActive && hasFullAccess && textDocumentProxy.isSecureTextEntry != true
+    }
+
+    // 在宿主恢复前台时重新核对权限
+    @objc private func strtclp() {
+        hostActive = true
+        updclp()
+    }
+
+    // 按当前输入框和宿主状态更新收录权限
+    private func updclp() {
+        let allowed = clplcl
+        if !allowed, clips.monitor.available { stclp(false) }
+        clips.monitor.actvt(allowed)
+    }
+
+    // 宿主离场时停止读取并收起历史
+    @objc private func stpclp() {
+        hostActive = false
+        clips.monitor.actvt(false)
+        stclp(false)
+    }
+
+    // 保持候选栏布局和切换按钮的触摸范围不变
+    private func stclp(_ show: Bool) {
+        guard clips.isHidden == show else { return }
+        for item in candidateBar.arrangedSubviews where item !== expandButton {
+            item.alpha = show ? 0 : 1
+        }
+        rows.isHidden = show
+        if show {
+            rsthid()
+            clips.monitor.chck()
+            clips.shw()
+        } else {
+            clips.cls()
+        }
+        updateExpandButton()
+        UIAccessibility.post(notification: .layoutChanged, argument: expandButton)
     }
 
     // 停止离场触摸任务
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        keyboardVisible = false
+        stpclp()
         collapseCandidates()
         svlang()
         stopcursor()
@@ -787,6 +856,8 @@ final class KeyboardViewController: UIInputViewController {
             foreground: custom ? settings.appearance.text.uiclr : .label,
             surface: custom ? settings.appearance.key.uiclr : KeyPalette.ordinary
         )
+        clips.tnt(custom ? settings.appearance.text.uiclr : .label,
+                  custom ? settings.appearance.key.uiclr : KeyPalette.ordinary)
         updateExpandButton()
     }
 
@@ -795,14 +866,31 @@ final class KeyboardViewController: UIInputViewController {
         let expanded = !candidatePanel.isHidden
         candidateScroll.isHidden = expanded
         expandedCount.isHidden = !expanded
-        expandButton.isHidden = candidateChoices.isEmpty
-        expandButton.setImage(UIImage(systemName: expanded ? "chevron.up" : "chevron.down"), for: .normal)
         expandButton.tintColor = settings.appearance.mode == .custom ? settings.appearance.text.uiclr : .label
-        expandButton.accessibilityIdentifier = expanded ? "candidate.collapse" : "candidate.expand"
-        expandButton.accessibilityLabel = expanded ? "收起候选词" : "展开候选词"
+        // 在原按钮上切换返回图标和辅助功能标签
+        if !clips.isHidden {
+            expandButton.isHidden = false
+            expandButton.setImage(UIImage(systemName: "keyboard"), for: .normal)
+            expandButton.accessibilityIdentifier = "clipboard.close"
+            expandButton.accessibilityLabel = "返回键盘"
+            return
+        }
+        let idle = candidateChoices.isEmpty && !ime.isComposing
+        expandButton.isHidden = !idle && candidateChoices.isEmpty
+        let icon = idle ? "list.clipboard" : expanded ? "chevron.up" : "chevron.down"
+        expandButton.setImage(UIImage(systemName: icon), for: .normal)
+        expandButton.accessibilityIdentifier = idle ? "clipboard.open" : expanded ? "candidate.collapse" : "candidate.expand"
+        expandButton.accessibilityLabel = idle ? "本机剪贴板" : expanded ? "收起候选词" : "展开候选词"
     }
 
+    // 空闲时打开历史，组字时保留候选词切换
     @objc private func toggleCandidates() {
+        if !clips.isHidden || candidateChoices.isEmpty {
+            guard !clips.isHidden || (!ime.isComposing && candidatePanel.isHidden) else { return }
+            stclp(clips.isHidden)
+            sndfeed()
+            return
+        }
         if candidatePanel.isHidden {
             guard let input = candidateChoices.first?.input, ime.isComposing else { return }
             let choices = rankedCandidates(input: input, engine: ime.allCandidates(for: input), expanded: true)

@@ -47,6 +47,19 @@ chkhid() {
   [[ "$hid_dispatch" == "true" ]] || fail "键盘 HID 派发权限缺失"
 }
 
+# 核对主应用和键盘只声明剪贴板服务
+chkclp() {
+  local key=':com.apple.private.tcc.allow'
+  local plist service
+  for plist in "$@"; do
+    service=$(/usr/libexec/PlistBuddy -c "Print ${key}:0" "$plist") || fail "剪贴板权限声明缺失：$plist"
+    [[ "$service" == "kTCCServicePasteboard" ]] || fail "剪贴板权限声明不匹配：$plist"
+    if /usr/libexec/PlistBuddy -c "Print ${key}:1" "$plist" >/dev/null 2>&1; then
+      fail "包含额外隐私授权声明：$plist"
+    fi
+  done
+}
+
 needcmd xcodegen
 needcmd xcodebuild
 needcmd ldid
@@ -96,6 +109,7 @@ ldid -S"$host_entitlements" "$host_binary"
 chksign "$host_binary" "${build_dir}/host-entitlements.plist"
 chksign "$keyboard_binary" "${build_dir}/keyboard-entitlements.plist"
 chkhid "${build_dir}/host-entitlements.plist" "${build_dir}/keyboard-entitlements.plist"
+chkclp "${build_dir}/host-entitlements.plist" "${build_dir}/keyboard-entitlements.plist"
 
 readonly host_id=$(plutil -extract CFBundleIdentifier raw "$staged_app/Info.plist")
 readonly keyboard_id=$(plutil -extract CFBundleIdentifier raw "$staged_app/PlugIns/MagicBoardKeyboard.appex/Info.plist")
